@@ -4,6 +4,8 @@ import {
 } from 'lucide-react';
 import { ApiError, type Account, type Community, type Post, type Vote, matchesSearch, postPath, request, send, stored } from './community';
 import { AccountDialog, AccountSettings } from './Account';
+import { NeonAccountDialog } from './NeonAccount';
+import { clearNeonAccount, loadNeonAccount, neonAuth } from './neon-auth';
 import { BrandLogo } from './BrandLogo';
 import { Composer } from './Composer';
 import { CommunityIcon, PostCard, PostPage, type PostActions } from './Post';
@@ -52,6 +54,8 @@ export function App() {
   const [signingIn, setSigningIn] = useState(false);
   const [settings, setSettings] = useState(false);
   const [authenticationAvailable, setAuthenticationAvailable] = useState(true);
+  const [usesNeon, setUsesNeon] = useState(false);
+  const [signInError, setSignInError] = useState('');
   const pendingParticipation = useRef<(() => void) | undefined>(undefined);
   const [mobile, setMobile] = useState(() => matchMedia('(max-width: 630px)').matches);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -126,12 +130,38 @@ export function App() {
 
   useEffect(() => {
     const controller = new AbortController();
-    request<{ account: Account | null; authenticationAvailable?: boolean }>('/api/account', { signal: controller.signal })
-      .then((data) => {
+    request<{ account: Account | null; authenticationAvailable?: boolean; authenticationProvider?: string }>('/api/account', { signal: controller.signal })
+      .then(async (data) => {
+        if (controller.signal.aborted) return;
         const available = data.authenticationAvailable !== false;
+        const neon = data.authenticationProvider === 'neon';
         setAccount(data.account);
+        setUsesNeon(neon);
         setAuthenticationAvailable(available);
         if (available) setPlatform(true);
+        if (neon) {
+          const callback = new URL(location.href).searchParams.get('auth') === 'google';
+          try {
+            const restored = await loadNeonAccount();
+            if (controller.signal.aborted) return;
+            setAccount(restored);
+            if (callback && !restored) {
+              setSignInError('Google sign-in didn’t finish. Try again or use email.');
+              setSigningIn(true);
+            }
+          } catch (error) {
+            if (callback && !controller.signal.aborted) {
+              setSignInError(error instanceof Error ? error.message : 'Google sign-in could not be completed.');
+              setSigningIn(true);
+            }
+          } finally {
+            if (callback && !controller.signal.aborted) {
+              const url = new URL(location.href);
+              for (const key of ['auth', 'failed', 'error', 'error_description', 'neon_auth_session_verifier']) url.searchParams.delete(key);
+              history.replaceState(history.state, '', url);
+            }
+          }
+        }
       })
       .catch(() => {});
     return () => controller.abort();
@@ -305,6 +335,7 @@ export function App() {
 
   function dismissSignIn() {
     pendingParticipation.current = undefined;
+    setSignInError('');
     setSigningIn(false);
   }
 
@@ -321,7 +352,11 @@ export function App() {
 
   async function signOut() {
     try {
-      await send('/api/account/logout', 'POST', {});
+      if (usesNeon) {
+        const { error } = await neonAuth().signOut();
+        if (error) throw new Error(error.message ?? 'Could not sign out.');
+        clearNeonAccount();
+      } else await send('/api/account/logout', 'POST', {});
       setAccount(null);
       setSettings(false);
       setLinked(null);
@@ -548,7 +583,9 @@ export function App() {
       )}
       {composing && <Composer communities={communities} defaultCommunity={activeCommunity?.id} platform={platform}
         onAuthRequired={() => { canParticipate(undefined, true); }} onPublished={addPost} onClose={() => setComposing(false)} />}
-      {signingIn && <AccountDialog available={authenticationAvailable} onAccount={completeSignIn} onClose={dismissSignIn} />}
+      {signingIn && (usesNeon
+        ? <NeonAccountDialog initialError={signInError} onAccount={completeSignIn} onClose={dismissSignIn} />
+        : <AccountDialog available={authenticationAvailable} onAccount={completeSignIn} onClose={dismissSignIn} />)}
       {settings && account && <AccountSettings account={account} onAccount={(next) => { setAccount(next); refresh(); }}
         onSignOut={() => void signOut()} onClose={() => setSettings(false)} />}
     </>

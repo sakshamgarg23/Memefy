@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PlatformDatabase } from '@memeify/database';
-import Fastify, { type FastifyServerOptions } from 'fastify';
+import Fastify, { LogController, type FastifyServerOptions } from 'fastify';
 import { HttpError } from './identity.js';
 
 interface AppOptions {
@@ -12,6 +12,7 @@ interface AppOptions {
 export function buildApi({ database, logger = false, trustProxy = false }: AppOptions) {
   const app = Fastify({
     logger,
+    logController: new LogController({ disableRequestLogging: request => request.url.startsWith('/api/neon-auth/') }),
     requestIdHeader: false,
     genReqId: () => randomUUID(),
     bodyLimit: 64 * 1024,

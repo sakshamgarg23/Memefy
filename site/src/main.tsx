@@ -1,5 +1,6 @@
 import '@fontsource-variable/bricolage-grotesque/wght.css';
 import './styles.css';
+import './auth.css';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { Admin } from './Admin';

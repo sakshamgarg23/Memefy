@@ -1,12 +1,15 @@
+import { existsSync } from 'node:fs';
+import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { createPool, databaseUrlSchema } from './index.js';
 import { seedUsernames } from './username-seed.js';
 
-const connection = databaseUrlSchema.safeParse(process.env.DATABASE_URL);
+if (!process.env.DATABASE_URL_UNPOOLED && !process.env.DATABASE_URL && existsSync('.env')) loadEnvFile();
+const connection = databaseUrlSchema.safeParse(process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL);
 if (!connection.success) {
-  console.error('Set DATABASE_URL to a PostgreSQL connection URL.');
+  console.error('Set DATABASE_URL_UNPOOLED or DATABASE_URL to a PostgreSQL connection URL.');
   process.exit(1);
 }
 

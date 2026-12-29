@@ -1,0 +1,202 @@
+:root:has(.login-dialog:modal) {
+  overflow: hidden;
+  overscroll-behavior: none;
+  scrollbar-gutter: stable;
+}
+
+.login-dialog { overscroll-behavior: contain; }
+.login-dialog::backdrop {
+  background: color-mix(in srgb, var(--backdrop) 65%, transparent);
+  backdrop-filter: blur(4px);
+}
+
+.login-dialog .modal-header h2:focus { outline: none; }
+
+.auth-dialog {
+  width: min(calc(100% - 24px), 432px);
+  border-color: var(--line);
+  border-radius: 22px;
+  box-shadow: 0 16px 56px rgb(0 0 0 / .24);
+}
+
+.auth-dialog .modal-content {
+  position: relative;
+  padding: clamp(22px, 6vw, 32px);
+}
+
+.auth-dialog .modal-header {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  padding-right: 36px;
+}
+
+.auth-dialog .modal-header h2 {
+  font-size: clamp(27px, 7vw, 34px);
+  line-height: 1.04;
+}
+
+.auth-dialog .modal-header .icon-button {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  min-height: 40px;
+  min-width: 40px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+
+.auth-dialog .modal-header .icon-button:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.auth-mark {
+  display: block;
+  object-fit: contain;
+  padding: 5px;
+  border: 1px solid var(--intro-line);
+  border-radius: 12px;
+  background: var(--lime);
+}
+
+.auth-intro {
+  margin: 8px 0 18px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.auth-google {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 1px solid #747775;
+  border-radius: 9px;
+  background: #fff;
+  color: #1f1f1f;
+  font: 500 14px/1.3 'Google Sans', Arial, sans-serif;
+  transition: background-color .15s ease, transform .15s ease;
+}
+
+.auth-google:hover:not(:disabled) { background: #f4f8ff; }
+.auth-google:active:not(:disabled) { transform: translateY(1px); }
+.auth-google img { flex: none; }
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.auth-divider::before, .auth-divider::after {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+  content: '';
+}
+
+.auth-form { display: grid; gap: 13px; }
+.auth-field, .auth-password { display: grid; gap: 5px; }
+.auth-field, .auth-label { font-size: 14px; font-weight: 720; }
+
+.auth-label {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+
+.auth-label .text-button { font-size: 13px; }
+
+.auth-form input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 45px;
+  padding: 9px 12px;
+  border: 1px solid var(--strong-line);
+  border-radius: 9px;
+  background: var(--input);
+  font-size: 16px;
+  font-weight: 450;
+}
+
+.auth-password-input { position: relative; }
+.auth-password-input input { padding-right: 48px; }
+
+.auth-password-toggle {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 43px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.auth-password-toggle:hover { color: var(--ink); }
+.auth-form .auth-code { letter-spacing: .24em; font-variant-numeric: tabular-nums; }
+
+.auth-form .auth-submit {
+  min-height: 46px;
+  border-radius: 9px;
+  box-shadow: none;
+  margin-top: 2px;
+}
+
+.auth-status, .auth-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.auth-error { color: var(--error); }
+
+.auth-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px 12px;
+  padding-top: 16px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.auth-footer .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+}
+
+.auth-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-dialog button { transition: none; }
+}

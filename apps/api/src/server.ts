@@ -1,8 +1,10 @@
 import { openPlatformDatabase } from '@memeify/database';
 import { fileURLToPath } from 'node:url';
+import { readKlipyAppKey } from '../../../site/server/klipy.mjs';
 import { buildApi } from './app.js';
 import { loadConfig } from './config.js';
 import { brevoMailer } from './mailbox.js';
+import { managedAuth } from './neon-auth.js';
 import { communityRoutes } from './community.js';
 import { operatorPassword, serveWeb } from './files.js';
 
@@ -59,6 +61,8 @@ try {
       pool: database.pool, dataDir, secure: env.MEMEIFY_SECURE_COOKIES === '1',
       processMedia: env.MEMEIFY_PROCESS_MEDIA === '1',
       mailer: brevoMailer(env.BREVO_SMTP_LOGIN, env.BREVO_SMTP_KEY, env.MEMEIFY_MAIL_FROM),
+      managed: managedAuth(env.NEON_AUTH_BASE_URL, env.NEON_AUTH_ORIGIN),
+      klipyAppKey: readKlipyAppKey,
       adminPassword: password, listCategories: database.listCategories,
     });
     serveWeb(scope, webDir, pageView);

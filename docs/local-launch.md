@@ -15,6 +15,8 @@ For native development, install Node.js 22.13 or newer, pnpm 11.24, PostgreSQL, 
 
 The older SQLite preview is available through `npm run dev:site` for guest browsing and admin publishing. Use PostgreSQL for visitor accounts and participation. Keep a copy of the preview's `.memeify-data` directory for the import. [Anonymous accounts and local setup](anonymous-identity.md)
 
+For Neon, set `DATABASE_URL` to the pooled URL and `DATABASE_URL_UNPOOLED` to the direct URL in the ignored root `.env`. At the project root, run `pnpm build:platform`, `pnpm db:migrate`, and `pnpm start:api`. The API uses the pooler and migrations use the direct connection for the session advisory lock. If the URLs are exported in the shell, they take precedence over `.env`. [Neon connection pooling](https://neon.com/docs/connect/connection-pooling)
+
 Set `KLIPY_APP_KEY` in the ignored `.env` file to enable the GIF picker in comments. Use a KLIPY key authorized for a browser integration with ads disabled in the Partner Panel. The browser receives this app key and loads GIFs directly from KLIPY. Memeify stores the GIF identifier in each comment. Apply migrations before starting the updated PostgreSQL API. [KLIPY setup and limits](https://docs.klipy.com/)
 
 ## Import an existing SQLite library

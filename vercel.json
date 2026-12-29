@@ -1,10 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "installCommand": "npm ci",
-  "buildCommand": "npm run build",
+  "installCommand": "npx --yes pnpm@11.24.0 install --frozen-lockfile --config.node-linker=hoisted",
+  "buildCommand": "npx --yes pnpm@11.24.0 run build:vercel",
   "outputDirectory": "dist-site",
+  "regions": ["sin1"],
+  "functions": {
+    "api/serverless.mjs": {
+      "excludeFiles": "**/.env*"
+    }
+  },
   "rewrites": [
+    { "source": "/api/:path*", "destination": "/api/serverless" },
+    { "source": "/health/:path*", "destination": "/api/serverless" },
     { "source": "/posts/:id", "destination": "/index.html" },
     { "source": "/u/:id", "destination": "/index.html" },
     { "source": "/leaderboard", "destination": "/index.html" },

@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Pool } from './posts.js';
+import type { managedAuth } from './neon-auth.js';
 import { consumeCode, deliverCode, mailboxKey, readMailbox, type Mailer } from './mailbox.js';
 
 export class HttpError extends Error {
@@ -58,7 +59,7 @@ async function derive(password: string, salt: string) {
   }
 }
 
-export function identity(pool: Pool, secure: boolean, adminPassword?: string, mailer?: Mailer) {
+export function identity(pool: Pool, secure: boolean, adminPassword?: string, mailer?: Mailer, managed?: ReturnType<typeof managedAuth>) {
   function visitor(request: FastifyRequest, reply: FastifyReply) {
     const current = uuid.safeParse(cookie(request, 'memeify_visitor'));
     if (current.success) return current.data;
@@ -68,6 +69,14 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
   }
 
   async function session(request: FastifyRequest, admin = false) {
+    if (managed && !admin) {
+      const user = await managed.viewer(request);
+      if (!user) return null;
+      const { rows } = await pool.query<{ id: string; handle: string; loginId: null; verified: true }>(
+        'select id,handle,null as "loginId",true as verified from accounts where neon_auth_id=$1 and mailbox_key=$2',
+        [user.sub, mailboxKey(user.email)]);
+      return rows[0] ?? null;
+    }
     const token = cookie(request, admin ? 'memeify_operator' : 'memeify_session');
     if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
     const result = await pool.query<{ id: string | null; handle: string | null; loginId: string | null; verified: boolean }>(
@@ -166,6 +175,54 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
     return { name, token, lifetime };
   }
 
+  async function takeUsername(client: Pick<Pool, 'query'>) {
+    const { rows: [name] } = await client.query<{ key: string; handle: string }>(`
+      select n.key,n.handle from username_pool n where not n.claimed
+      and not exists(select 1 from accounts a where lower(a.handle)=n.key)
+      order by random() limit 1 for update of n skip locked`);
+    if (!name) throw new HttpError(503, 'New accounts are temporarily unavailable. Try again later.');
+    return name;
+  }
+
+  async function syncManaged(request: FastifyRequest, reply: FastifyReply) {
+    const user = await managed?.viewer(request);
+    if (!user) throw new HttpError(401, 'Sign in with a verified email to continue.');
+    await limit(reply, 'neon:sync:' + digest(user.sub), 12, 60_000);
+    const key = mailboxKey(user.email);
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', ['neon:mail:' + key]);
+      const { rows } = await client.query<{ id: string; handle: string; neon_auth_id: string | null; mailbox_key: string }>(
+        'select id,handle,neon_auth_id,mailbox_key from accounts where neon_auth_id=$1 or mailbox_key=$2 for update',
+        [user.sub, key]);
+      const existing = rows[0];
+      if (rows.length > 1 || (existing && (existing.mailbox_key !== key || (existing.neon_auth_id && existing.neon_auth_id !== user.sub)))) {
+        throw new HttpError(409, 'This email is already linked. Sign in using the email you originally verified.');
+      }
+      let account: { id: string; handle: string };
+      if (existing) {
+        if (!existing.neon_auth_id) await client.query('update accounts set neon_auth_id=$2 where id=$1', [existing.id, user.sub]);
+        account = existing;
+      } else {
+        const id = randomUUID();
+        const name = await takeUsername(client);
+        await client.query('insert into accounts(id,handle,mailbox_key,neon_auth_id) values ($1,$2,$3,$4)',
+          [id, name.handle, key, user.sub]);
+        await client.query('update username_pool set claimed=true,reserved_for=$2 where key=$1', [name.key, id]);
+        account = { id, handle: name.handle };
+      }
+      await client.query('commit');
+      return { account: { id: account.id, handle: account.handle, loginId: null, verified: true } };
+    } catch (error) {
+      await client.query('rollback');
+      if (typeof error === 'object' && error && 'code' in error && error.code === '23505') {
+        throw new HttpError(409, 'Account linking changed. Sign in again to continue.');
+      }
+      throw error;
+    } finally { client.release(); }
+  }
+
   async function authenticate(request: FastifyRequest, reply: FastifyReply, register: boolean) {
     const { password } = parse(z.object({ password: passwordField }), request.body);
     await limit(reply, `auth:ip:${digest(request.ip)}`, 30, 600_000);
@@ -183,11 +240,7 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
         await client.query('begin');
         const key = await consumeCode(client, request.body, null);
         const hash = await derive(password, salt);
-        const { rows: [name] } = await client.query<{ key: string; handle: string }>(`
-          select n.key,n.handle from username_pool n where not n.claimed
-          and not exists(select 1 from accounts a where lower(a.handle)=n.key)
-          order by random() limit 1 for update of n skip locked`);
-        if (!name) throw new HttpError(503, 'New accounts are temporarily unavailable. Try again later.');
+        const name = await takeUsername(client);
         await client.query('insert into accounts(id,handle,password,login_id,mailbox_key) values ($1,$2,$3,$4,$5)',
           [id, name.handle, `${salt}:${hash.toString('hex')}`, loginId,key]);
         await client.query('update username_pool set claimed=true,reserved_for=$2 where key=$1', [name.key, id]);
@@ -234,7 +287,8 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
       const reservation = await client.query(`insert into username_pool(key,handle,reserved_for,claimed) values (lower($1),$1,$2,true)
         on conflict(key) do update set claimed=true,reserved_for=$2 where not username_pool.claimed or username_pool.reserved_for=$2`, [handle, id]);
       if (!reservation.rowCount) throw new HttpError(409, 'That username is already taken.');
-      const { rows: [account] } = await client.query(`update accounts set handle=$1 where id=$2 returning id,handle,login_id as "loginId",mailbox_key is not null as verified`, [handle, id]);
+      const { rows: [account] } = await client.query(`update accounts set handle=$1 where id=$2
+        returning id,handle,case when neon_auth_id is null then login_id end as "loginId",mailbox_key is not null as verified`, [handle, id]);
       if (!account) throw new HttpError(401, 'Sign in to change your username.');
       await client.query('commit');
       return { account };
@@ -258,5 +312,5 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
     return { signedIn: true };
   }
 
-  return { visitor, session, requireAccount, requireVerified, requestCode, verifyExisting, requireAdmin, authenticate, logout, adminLogin, limit, availability, rename };
+  return { visitor, session, syncManaged, requireAccount, requireVerified, requestCode, verifyExisting, requireAdmin, authenticate, logout, adminLogin, limit, availability, rename };
 }

@@ -59,20 +59,20 @@ export function AccountDialog({ available, onAccount, onClose }: {
     finally { setPending(false); }
   }
 
-  if (!available) return <Modal title="Sign in" onClose={onClose}>
-    <p>Sign-in is available in the PostgreSQL workspace. You can browse the local preview here.</p>
+  if (!available) return <Modal title="Sign in" className="login-dialog" focusTitle onClose={onClose}>
+    <p>This local demo is for browsing memes. To sign in or create an account, open the hosted Preview.</p>
   </Modal>;
 
-  if (created) return <Modal title={`Welcome, ${created.handle}!`} onClose={() => onAccount(created)}>
+  if (created) return <Modal title={`Welcome, ${created.handle}!`} className="login-dialog" focusTitle onClose={() => onAccount(created)}>
     <div className="composer-form">
       <p>Save this private ID with your password. You’ll use it to sign in. Other people see your anonymous username.</p>
-      <SignInId value={created.loginId} />
+      {created.loginId && <SignInId value={created.loginId} />}
       <button className="button button-accent" type="button" onClick={() => onAccount(created)}>Continue</button>
     </div>
   </Modal>;
 
   return (
-    <Modal title={register ? 'Create an account' : 'Sign in'} onClose={() => { if (!pending) onClose(); }}>
+    <Modal title={register ? 'Create an account' : 'Sign in'} className="login-dialog" focusTitle onClose={() => { if (!pending) onClose(); }}>
       <form className="composer-form" onSubmit={submit}>
         {register && <MailboxFields />}
         {!register && <label>Sign-in ID<input name="loginId" minLength={3} maxLength={40} required autoComplete="username" autoCapitalize="none" /></label>}
@@ -144,7 +144,7 @@ export function AccountSettings({ account, onAccount, onSignOut, onClose }: {
         <button className="button button-accent" type="submit" disabled={pending || handle.trim() === account.handle}>Save username</button>
       </div>
       {message && <p className={error ? 'form-error' : 'muted'} role={error ? 'alert' : 'status'}>{message}</p>}
-      <SignInId value={account.loginId} />
+      {account.loginId && <SignInId value={account.loginId} />}
       <div className="comment-form-actions">
         <a className="button" href={profilePath(account.id)} onClick={onClose}>View public profile</a>
         <button className="button" type="button" onClick={onSignOut}>Sign out</button>

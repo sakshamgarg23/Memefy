@@ -25,7 +25,7 @@ export interface Post {
   saved?: boolean;
 }
 
-export interface Account { id: string; handle: string; loginId: string; verified: boolean }
+export interface Account { id: string; handle: string; loginId: string | null; verified: boolean }
 
 export interface Comment {
   id: string;
@@ -46,8 +46,17 @@ export class ApiError extends Error {
   }
 }
 
+let accountToken: (() => Promise<string | null>) | undefined;
+
+export function setAccountTokenProvider(provider?: () => Promise<string | null>) {
+  accountToken = provider;
+}
+
 export async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(url, options);
+  const token = url.startsWith('/api/') && accountToken ? await accountToken() : null;
+  const headers = new Headers(options.headers);
+  if (token) headers.set('Authorization', 'Bearer ' + token);
+  const response = await fetch(url, { ...options, headers });
   const data = await response.json().catch(() => null);
   if (!response.ok || data == null) throw new ApiError(response.status, data?.error ?? data?.message ?? 'Could not reach the community server.');
   return data as T;

@@ -3,6 +3,7 @@ dist-site/
 .memeify-data/
 .turbo/
 .vercel/
+/.neon
 apps/*/dist/
 packages/*/dist/
 .env*

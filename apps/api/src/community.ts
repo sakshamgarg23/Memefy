@@ -5,9 +5,9 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { readKlipyAppKey } from '../../../site/server/klipy.mjs';
 import { contentTypes, detectMedia, sendFile } from '../../../site/server/media.mjs';
-import { HttpError, identity, parse, uuid } from './identity.js';
+import { digest, HttpError, identity, parse, uuid } from './identity.js';
+import type { managedAuth } from './neon-auth.js';
 import { feedFields, postFields, postId, posts, type Pool } from './posts.js';
 
 const uploadLimit = 25 * 1024 * 1024;
@@ -19,20 +19,22 @@ const params = z.object({ id: postId });
 interface Options {
   pool: Pool;
   mailer?: Mailer;
+  managed?: ReturnType<typeof managedAuth>;
   dataDir: string;
   secure: boolean;
   processMedia: boolean;
+  uploadsAvailable?: boolean;
   adminPassword?: string;
-  klipyAppKey?: string;
+  klipyAppKey?: string | (() => string | null);
   listCategories: () => Promise<{ id: string; name: string; description: string }[]>;
 }
 
 export function communityRoutes(app: FastifyInstance, options: Options) {
   const { pool, secure } = options;
-  const auth = identity(pool, secure, options.adminPassword, options.mailer);
+  const auth = identity(pool, secure, options.adminPassword, options.mailer, options.managed);
   const store = posts(pool);
   const uploads = join(options.dataDir, 'uploads');
-  const gifAppKey = () => options.klipyAppKey ?? readKlipyAppKey();
+  const gifAppKey = () => typeof options.klipyAppKey === 'function' ? options.klipyAppKey() : options.klipyAppKey;
   let uploading = 0;
   let lastPrune = 0;
   type Feed = z.infer<typeof feedFields>;
@@ -64,10 +66,34 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     } catch { throw new HttpError(400, 'Could not read the upload.'); }
   });
 
-  app.get('/api/account', async (request) => ({ account: await auth.session(request) }));
+  app.get('/api/account', async (request) => ({
+    account: await auth.session(request),
+    ...(options.managed ? { authenticationProvider: 'neon' } : {}),
+  }));
   app.get('/api/klipy/config', async () => ({ appKey: gifAppKey() || null }));
-  app.post('/api/account/mailbox/code', auth.requestCode);
-  app.post('/api/account/mailbox/verify', auth.verifyExisting);
+  if (options.managed) {
+    const { proxy } = options.managed;
+    app.route({
+      method: ['GET', 'POST'],
+      url: '/api/neon-auth/*',
+      bodyLimit: 4096,
+      handler: async (request, reply) => {
+        await writeGuard(request);
+        if (request.method === 'POST') await auth.limit(reply, 'neon:ip:' + digest(request.ip), 30, 600_000);
+        return proxy(request, reply);
+      },
+    });
+    app.post('/api/account/neon/sync', auth.syncManaged);
+  } else {
+    app.post('/api/account/mailbox/code', auth.requestCode);
+    app.post('/api/account/mailbox/verify', auth.verifyExisting);
+    app.post('/api/account/register', (request, reply) => auth.authenticate(request, reply, true));
+    app.post('/api/account/login', (request, reply) => auth.authenticate(request, reply, false));
+    app.post('/api/account/logout', async (request, reply) => {
+      await auth.logout(request, reply);
+      return { account: null };
+    });
+  }
   let guestBoard: { expires: number; data: ReturnType<typeof leaderboard> } | undefined;
   app.get('/api/leaderboard', async (request, reply) => {
     const viewer = await auth.session(request);
@@ -80,12 +106,6 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     guestBoard = { expires: Date.now() + 2000, data };
     try { return await data; }
     catch (error) { if (guestBoard?.data === data) guestBoard = undefined; throw error; }
-  });
-  app.post('/api/account/register', (request, reply) => auth.authenticate(request, reply, true));
-  app.post('/api/account/login', (request, reply) => auth.authenticate(request, reply, false));
-  app.post('/api/account/logout', async (request, reply) => {
-    await auth.logout(request, reply);
-    return { account: null };
   });
   app.get('/api/account/username', async (request, reply) => {
     const account = await auth.requireAccount(request);
@@ -239,6 +259,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     return {
       bodyLimit: uploadLimit + 16_384,
       async preParsing(request: FastifyRequest, reply: FastifyReply, payload: NodeJS.ReadableStream) {
+        if (options.uploadsAvailable === false) throw new HttpError(503, 'Uploads are unavailable on this deployment.');
         if (admin) await auth.requireAdmin(request);
         const author = admin ? { id: auth.visitor(request, reply), handle: 'Memeify' } : await auth.requireAccount(request);
         await auth.limit(reply, `upload:${admin ? 'admin' : author.id}`, 8, 3600_000);

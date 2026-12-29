@@ -17,10 +17,11 @@ const time = (name: string) => bigint(name, { mode: 'number' });
 export const accounts = pgTable('accounts', {
   id: uuid('id').primaryKey(),
   handle: varchar('handle', { length: 28 }).notNull(),
-  password: text('password').notNull(),
+  password: text('password'),
   mailboxKey: text('mailbox_key').unique(),
   boardUnlocked: boolean('board_unlocked').notNull().default(false),
-  loginId: varchar('login_id', { length: 40 }).notNull().unique(),
+  loginId: varchar('login_id', { length: 40 }).unique(),
+  neonAuthId: text('neon_auth_id').unique(),
 }, (t) => [uniqueIndex('accounts_handle_lower').on(sql`lower(${t.handle})`)]);
 
 export const usernamePool = pgTable('username_pool', {
