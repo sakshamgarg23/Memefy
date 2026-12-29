@@ -1,0 +1,1 @@
+ALTER TABLE "comments" ADD COLUMN "gif_slug" varchar(180);

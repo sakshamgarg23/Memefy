@@ -1,0 +1,341 @@
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { Bookmark, Download, Heart, MessageCircle, Play, Share2 } from 'lucide-react';
+import { ApiError, type Comment, type Community, type Post, type Vote, postPath, request, send, timeAgo } from './community';
+import { AuthorName } from './Profile';
+import { GifPicker } from './GifPicker';
+import { klipyCustomerId, klipyGifs, klipySlugKey, registerKlipyShare, type KlipyGif } from './klipy';
+
+export function CommunityIcon({ id, name }: { id: string; name: string }) {
+  return <span aria-hidden="true" className={`community-icon tone-${id}`}>{name[0]}</span>;
+}
+
+export function PostMedia({ post, detail = false, onOpen }: {
+  post: Post; detail?: boolean; onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  const player = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = player.current;
+    if (!video || !('IntersectionObserver' in window)) return;
+    const observer = new IntersectionObserver(([entry]) => { if (entry && !entry.isIntersecting) video.pause(); });
+    observer.observe(video);
+    return () => observer.disconnect();
+  }, [post.id, failed]);
+
+  if (failed) {
+    return (
+      <div className="media-unavailable">
+        <p>Couldn’t play this {post.kind === 'video' ? 'video' : 'image'} here.</p>
+        <a href={post.media} target="_blank" rel="noreferrer">Open media file</a>
+      </div>
+    );
+  }
+  if (post.kind === 'video') {
+    return (
+      <div className={`post-media post-media-video ${detail ? 'post-media-detail' : ''}`}>
+        <video ref={player} src={post.media} poster={post.poster ?? undefined} controls playsInline preload={detail ? 'metadata' : 'none'}
+          aria-label={post.alt} onError={() => setFailed(true)} />
+      </div>
+    );
+  }
+  const image = <img src={post.media} alt={post.alt} loading={detail ? 'eager' : 'lazy'} onError={() => setFailed(true)} />;
+  return onOpen
+    ? <a href={postPath(post.id)} className="post-media image-preview" onClick={onOpen} aria-label={`Open ${post.title}`}>{image}</a>
+    : <div className="post-media post-media-detail">{image}</div>;
+}
+
+export interface PostActions {
+  saved: boolean;
+  voting: boolean;
+  onVote: (post: Post, direction: Vote) => void;
+  onSave: (post: Post) => void;
+  onShare: (post: Post) => void;
+}
+
+function PostToolbar({ post, actions, onOpen }: {
+  post: Post; actions: PostActions; onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
+}) {
+  return (
+    <div className="post-actions">
+      <button className="action-button moxie-action" type="button" aria-label={post.vote === 1 ? 'Remove your moxie' : 'Give a moxie'}
+        aria-pressed={post.vote === 1} disabled={actions.voting} onClick={() => actions.onVote(post, post.vote === 1 ? 0 : 1)}>
+        <Heart size={17} aria-hidden="true" /> <span>{post.score} Moxies</span>
+      </button>
+      <a className="action-button" href={onOpen ? `${postPath(post.id)}#comments` : '#comments'} aria-label={`Comments on ${post.title}`} onClick={onOpen}>
+        <MessageCircle size={17} aria-hidden="true" /> <span>{post.commentCount} Comments</span>
+      </a>
+      <button className="action-button save-action" type="button" aria-pressed={actions.saved}
+        aria-label={actions.saved ? 'Remove saved post' : 'Save post'} onClick={() => actions.onSave(post)}>
+        <Bookmark size={17} aria-hidden="true" />
+        <span>{actions.saved ? 'Saved' : 'Save'}</span>
+      </button>
+      <button className="action-button" type="button" onClick={() => actions.onShare(post)}>
+        <Share2 size={17} aria-hidden="true" /> <span>Share</span>
+      </button>
+      {!onOpen && (
+        <a className="action-button" href={post.media} download aria-label="Download meme"><Download size={17} aria-hidden="true" /><span>Download</span></a>
+      )}
+    </div>
+  );
+}
+
+export function PostCard({ post, community, actions, onOpen, onCommunity }: {
+  post: Post;
+  community: Community;
+  actions: PostActions;
+  onOpen: (event: MouseEvent<HTMLAnchorElement>, post: Post) => void;
+  onCommunity: (id: string) => void;
+}) {
+  return (
+    <article className="post">
+      <header className="post-head">
+        <CommunityIcon id={community.id} name={community.name} />
+        <div className="post-byline">
+          <button type="button" onClick={() => onCommunity(community.id)}>{community.name}</button>
+          <span><AuthorName id={post.authorId} name={post.author} /> · {timeAgo(post.createdAt)}</span>
+        </div>
+        {post.kind === 'video' && <span className="media-label"><Play size={12} aria-hidden="true" /> Video</span>}
+      </header>
+      <h2 className="post-title"><a href={postPath(post.id)} onClick={(event) => onOpen(event, post)}>{post.title}</a></h2>
+      {post.body && <p className="post-caption">{post.body}</p>}
+      <PostMedia post={post} onOpen={(event) => onOpen(event, post)} />
+      <PostToolbar post={post} actions={actions} onOpen={(event) => onOpen(event, post)} />
+    </article>
+  );
+}
+
+function orderComments(comments: Comment[]) {
+  const ids = new Set(comments.map(({ id }) => id));
+  const replies = new Map<string, Comment[]>();
+  const roots: Comment[] = [];
+  for (const comment of comments) {
+    if (!comment.parentId || !ids.has(comment.parentId)) {
+      roots.push(comment);
+      continue;
+    }
+    const siblings = replies.get(comment.parentId) ?? [];
+    siblings.push(comment);
+    replies.set(comment.parentId, siblings);
+  }
+  const ordered: Comment[] = [];
+  function visit(comment: Comment) {
+    ordered.push(comment);
+    replies.get(comment.id)?.forEach(visit);
+  }
+  roots.forEach(visit);
+  return ordered;
+}
+
+export function PostPage({ post, community, actions, accountId, onUpdated, platform, onParticipate, refreshToken }: {
+  post: Post;
+  community: Community;
+  actions: PostActions;
+  accountId?: string;
+  onUpdated: (post: Post) => void;
+  platform: boolean;
+  onParticipate: (resume?: () => void, expired?: boolean) => boolean;
+  refreshToken: number;
+}) {
+  const [comments, setComments] = useState<Comment[] | null>(null);
+  const [draft, setDraft] = useState('');
+  const [replyTo, setReplyTo] = useState<Comment | null>(null);
+  const commentInput = useRef<HTMLTextAreaElement>(null);
+  const commentRevision = useRef(0);
+  const [gifPickerOpen, setGifPickerOpen] = useState(false);
+  const [selectedGif, setSelectedGif] = useState<{ gif: KlipyGif; query: string } | null>(null);
+  const [appKey, setAppKey] = useState<string | null>();
+  const [gifConfigAttempt, setGifConfigAttempt] = useState(0);
+  const [customerId, setCustomerId] = useState('');
+  const [commentGifs, setCommentGifs] = useState<Map<string, KlipyGif>>(new Map());
+  const [gifSlugs, setGifSlugs] = useState('');
+  const [loadingError, setLoadingError] = useState('');
+  const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
+  const [reportStatus, setReportStatus] = useState('');
+  const [liking, setLiking] = useState<string | null>(null);
+  const [likeError, setLikeError] = useState('');
+  const [reload, setReload] = useState(0);
+  const url = `/api/posts/${post.id}/comments`;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    request<{ appKey: string | null }>('/api/klipy/config', { signal: controller.signal })
+      .then(({ appKey: key }) => {
+        if (controller.signal.aborted) return;
+        if (key) setCustomerId(klipyCustomerId());
+        setAppKey(key);
+      }).catch(() => { if (!controller.signal.aborted) setAppKey(null); });
+    return () => controller.abort();
+  }, [gifConfigAttempt]);
+
+  useEffect(() => {
+    if (!appKey || !gifSlugs) return;
+    const controller = new AbortController();
+    const slugs = gifSlugs.split(',');
+    for (let i = 0; i < slugs.length; i += 24) {
+      const params = new URLSearchParams({ slugs: slugs.slice(i, i + 24).join(',') });
+      klipyGifs(appKey, 'items', params, controller.signal).then(({ gifs }) => {
+        if (controller.signal.aborted) return;
+        setCommentGifs((previous) => new Map([...previous, ...gifs.map((gif) => [klipySlugKey(gif.slug), gif] as const)]));
+      }).catch(() => {});
+    }
+    return () => controller.abort();
+  }, [appKey, gifSlugs]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const revision = commentRevision.current;
+    request<Comment[]>(url, { signal: controller.signal }).then((result) => {
+      if (controller.signal.aborted || revision !== commentRevision.current) return;
+      setComments(result);
+      setGifSlugs([...new Set(result.flatMap((comment) => comment.gifSlug ? [comment.gifSlug] : []))].join(','));
+    }).catch((reason: Error) => { if (!controller.signal.aborted) setLoadingError(reason.message); });
+    return () => controller.abort();
+  }, [url, reload, accountId, refreshToken]);
+
+  useEffect(() => {
+    if (comments && location.hash.startsWith('#comment-')) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }, [Boolean(comments)]);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if ((!draft.trim() && !selectedGif) || sending) return;
+    const resume = () => void publishComment();
+    if (onParticipate(resume)) resume();
+  }
+
+  async function publishComment() {
+    setSending(true);
+    setError('');
+    try {
+      const result = await send<{ comment: Comment; post: Post }>(url, 'POST', {
+        body: draft, gifSlug: selectedGif?.gif.slug, parentId: replyTo?.id,
+      });
+      if (selectedGif && appKey) {
+        const { gif, query } = selectedGif;
+        setCommentGifs((previous) => new Map(previous).set(klipySlugKey(gif.slug), gif));
+        registerKlipyShare(appKey, customerId, gif.slug, query);
+      }
+      commentRevision.current++;
+      setComments((existing) => (existing ?? []).some(({ id }) => id === result.comment.id) ? existing : [...(existing ?? []), result.comment]);
+      onUpdated(result.post);
+      setDraft('');
+      setSelectedGif(null);
+      setReplyTo(null);
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 401) onParticipate(() => void publishComment(), true);
+      else setError((reason as Error).message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function likeComment(comment: Comment) {
+    setLiking(comment.id);
+    setLikeError('');
+    try {
+      const reaction = await send<{ liked: boolean; likes: number }>(`${url}/${comment.id}/like`, 'PUT', { liked: !comment.liked });
+      commentRevision.current++;
+      setComments((existing) => existing?.map((item) => item.id === comment.id ? { ...item, ...reaction } : item) ?? null);
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 401) onParticipate(() => void likeComment(comment), true);
+      else setLikeError((reason as Error).message);
+    } finally { setLiking(null); }
+  }
+
+  return (
+    <article className="post post-page">
+      <p className="thread-meta">{community.name} · <AuthorName id={post.authorId} name={post.author} /> · {timeAgo(post.createdAt)}</p>
+      <h1 className="post-page-title">{post.title}</h1>
+      {post.body && <p className="post-caption">{post.body}</p>}
+      <PostMedia post={post} detail />
+      <PostToolbar post={post} actions={actions} />
+      <section id="comments" className="discussion" aria-labelledby="comments-title">
+        <h3 id="comments-title">Comments <span>{post.commentCount}</span></h3>
+        <form className="comment-form" onSubmit={submit}>
+          {replyTo && <div className="reply-context">
+            <span>Replying to <strong>{replyTo.author}</strong></span>
+            <button type="button" className="text-button" onClick={() => setReplyTo(null)}>Cancel reply</button>
+          </div>}
+          <label>{replyTo ? 'Reply' : 'Comment'}<textarea ref={commentInput} value={draft} maxLength={700} required={!selectedGif}
+            placeholder={replyTo ? 'Write a reply…' : 'Add a comment…'} onChange={(event) => setDraft(event.target.value)} /></label>
+          <div className="comment-form-actions">
+            <button className="button" type="button" aria-expanded={gifPickerOpen}
+              onClick={() => {
+                if (gifPickerOpen) { setGifPickerOpen(false); return; }
+                if (appKey === null) { setAppKey(undefined); setGifConfigAttempt((attempt) => attempt + 1); }
+                setGifPickerOpen(true);
+              }}>{gifPickerOpen ? 'Close GIF picker' : 'Add GIF'}</button>
+            <button className="button button-accent" type="submit" disabled={(!draft.trim() && !selectedGif) || sending || comments === null}>
+              {sending ? 'Posting…' : replyTo ? 'Post reply' : 'Post comment'}
+            </button>
+          </div>
+          {gifPickerOpen && appKey === undefined && <p className="muted" role="status">Connecting to GIF search…</p>}
+          {gifPickerOpen && appKey === null && <p className="form-error" role="alert">GIF search is unavailable right now.</p>}
+          {appKey && gifPickerOpen && <GifPicker appKey={appKey} customerId={customerId} onSelect={(gif, query) => {
+            setSelectedGif({ gif, query });
+            setGifPickerOpen(false);
+          }} />}
+          {selectedGif && <div className="gif-attachment">
+            <img src={selectedGif.gif.preview} alt={selectedGif.gif.title} />
+            <button type="button" className="button" onClick={() => setSelectedGif(null)}>Remove GIF</button>
+          </div>}
+          {error && <p className="form-error" role="alert">{error}</p>}
+        </form>
+        {loadingError && <p role="alert">{loadingError} <button type="button" className="text-button" onClick={() => { setLoadingError(''); setReload((old) => old + 1); }}>Retry</button></p>}
+        {comments === null && !loadingError && <p className="muted" role="status">Loading comments…</p>}
+        {comments?.length === 0 && <p className="muted">Start the conversation.</p>}
+        {likeError && <p className="form-error" role="alert">{likeError}</p>}
+        {comments && comments.length > 0 && (
+          <ul className="comment-list">
+            {orderComments(comments).map((comment) => {
+              const gif = comment.gifSlug ? commentGifs.get(klipySlugKey(comment.gifSlug)) : undefined;
+              return <li key={comment.id} id={`comment-${comment.id}`} className={comment.parentId ? 'comment-reply' : undefined}>
+                <div><strong><AuthorName id={comment.authorId} name={comment.author} /></strong><span>{timeAgo(comment.createdAt)}</span></div>
+                {comment.parentAuthor && <p className="comment-parent">In reply to {comment.parentAuthor}</p>}
+                {comment.body && <p>{comment.body}</p>}
+                {gif && <figure className="comment-gif">
+                  <img src={gif.image} alt={gif.title} loading="lazy" />
+                  <figcaption>Powered by KLIPY</figcaption>
+                </figure>}
+                {comment.gifSlug && !gif && <p className="muted">GIF preview unavailable</p>}
+                <div className="comment-reply-action">
+                  <button type="button" className="text-button" aria-label={`Reply to ${comment.author}`} disabled={sending}
+                    onClick={() => { setReplyTo(comment); commentInput.current?.focus(); }}>Reply</button>
+                  {platform && <button type="button" className="text-button comment-like" aria-label={comment.liked ? 'Unlike comment' : 'Like comment'}
+                    aria-pressed={Boolean(comment.liked)} disabled={liking !== null} onClick={() => {
+                      const resume = () => void likeComment(comment);
+                      if (onParticipate(resume)) resume();
+                    }}><Heart size={15} aria-hidden="true" /> {comment.likes ?? 0}</button>}
+                </div>
+              </li>;
+            })}
+          </ul>
+        )}
+        {platform && (
+          <details>
+            <summary>Report post</summary>
+            <form className="comment-form" onSubmit={(event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const data = Object.fromEntries(new FormData(form));
+              const resume = () => void send(`/api/posts/${post.id}/report`, 'POST', data).then(() => {
+                form.reset();
+                setReportStatus('Report submitted.');
+              }).catch((reason: Error) => {
+                if (reason instanceof ApiError && reason.status === 401) onParticipate(resume, true);
+                else setReportStatus(reason.message);
+              });
+              if (onParticipate(resume)) resume();
+            }}>
+              <label>Reason<input name="reason" required minLength={3} maxLength={300} /></label>
+              <button className="button" type="submit">Send report</button>
+              {reportStatus && <p role="status">{reportStatus}</p>}
+            </form>
+          </details>
+        )}
+      </section>
+    </article>
+  );
+}

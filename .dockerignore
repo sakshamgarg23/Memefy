@@ -1,0 +1,10 @@
+.git
+.github
+**/node_modules
+**/dist
+dist-site
+.turbo
+.memeify-data
+.env*
+!/.env.example
+*.log

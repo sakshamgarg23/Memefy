@@ -1,0 +1,146 @@
+import type { createPool } from '@memeify/database';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { HttpError } from './identity.js';
+import { recordEngagement } from './leaderboard.js';
+
+export type Pool = ReturnType<typeof createPool>;
+export const postId = z.string().regex(/^[a-z0-9-]{1,96}$/);
+export const postFields = z.object({
+  title: z.string().trim().min(1).max(120),
+  community: postId,
+  body: z.string().trim().max(600),
+  alt: z.string().trim().max(180),
+});
+export const feedFields = z.object({
+  order: z.enum(['top', 'new', 'trending']).default('top'),
+  category: postId.optional(),
+  kind: z.enum(['image', 'video']).optional(),
+  saved: z.literal('1').optional(),
+  q: z.string().trim().max(120).optional(),
+  cursor: z.string().max(400).optional(),
+});
+
+type Feed = z.infer<typeof feedFields>;
+interface PostRow {
+  id: string;
+  score: number;
+  createdAt: number;
+  trendRank: number;
+}
+const pageSize = 20;
+const cursorFields = z.tuple([z.number().int(), z.number().int().nonnegative(), postId]);
+const trendCursorFields = z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative(), postId, z.number().int().nonnegative()]);
+const searchVector = "to_tsvector('simple', p.title || ' ' || p.body || ' ' || p.alt || ' ' || p.tags || ' ' || p.author)";
+const projection = `p.id,p.title,p.community,coalesce(a.handle,p.author) as author,p.author_account as "authorId",p.body,p.kind,p.media,p.poster,p.alt,p.tags,p.score,
+  p.created_at::float8 as "createdAt",p.comment_count as "commentCount",coalesce(v.value,0) as vote,
+  (b.account is not null) as saved`;
+const joins = `left join votes v on v.post=p.id and v.visitor=$1
+  left join bookmarks b on b.post=p.id and b.account=$1 left join accounts a on a.id=p.author_account`;
+
+export function posts(pool: Pool) {
+  async function find(id: string, viewer: string | null) {
+    const { rows } = await pool.query(`select ${projection} from posts p ${joins} where p.id=$2 and p.hidden_at is null and p.published`, [viewer, id]);
+    if (!rows[0]) throw new HttpError(404, 'This post is unavailable.');
+    return rows[0];
+  }
+
+  async function feed(input: Feed, viewer: string | null) {
+    const values: unknown[] = [viewer];
+    const bind = (value: unknown) => `$${values.push(value)}`;
+    const clauses = ['p.hidden_at is null', 'p.published'];
+    let cursor: [number, number, string, number?] | undefined;
+    if (input.cursor) {
+      try {
+        const schema = input.order === 'trending' ? trendCursorFields : cursorFields;
+        cursor = schema.parse(JSON.parse(Buffer.from(input.cursor, 'base64url').toString('utf8')));
+      } catch { throw new HttpError(400, 'Invalid feed cursor.'); }
+    }
+    const anchor = cursor?.[3] ?? Date.now();
+    let rank = 'p.score';
+    if (input.order === 'trending') {
+      // Keep age fixed across pages so elapsed time alone cannot reorder the feed.
+      const reference = bind(anchor);
+      clauses.push(`p.created_at >= ${bind(anchor - 7 * 86_400_000)} and p.created_at <= ${reference}`);
+      clauses.push('(p.score > 0 or p.comment_count > 0)');
+      rank = `floor((greatest(p.score,0)::float8 + 2.0*p.comment_count)*1000 /
+        power(2 + greatest(0, (${reference}::float8-p.created_at)/3600000), 1.3))`;
+    }
+    if (input.category) clauses.push(`p.community=${bind(input.category)}`);
+    if (input.kind) clauses.push(`p.kind=${bind(input.kind)}`);
+    if (input.saved) clauses.push('b.account is not null');
+    if (input.q) clauses.push(`${searchVector} @@ plainto_tsquery('simple', ${bind(input.q)})`);
+    if (cursor) {
+      const [score, time, id] = cursor;
+      clauses.push(input.order !== 'new'
+        ? `(${rank},p.created_at,p.id)<(${bind(score)},${bind(time)},${bind(id)})`
+        : `(p.created_at,p.id)<(${bind(time)},${bind(id)})`);
+    }
+    const ordering = input.order !== 'new' ? `${rank} desc nulls last, ` : '';
+    const { rows } = await pool.query<PostRow>(
+      `select ${projection},${rank} as "trendRank" from posts p ${joins} where ${clauses.join(' and ')}
+       order by ${ordering}p.created_at desc nulls last,p.id desc nulls last limit ${pageSize + 1}`, values);
+    const page = rows.slice(0, pageSize);
+    const last = page.at(-1);
+    const nextCursor = rows.length > pageSize && last
+      ? Buffer.from(JSON.stringify(input.order === 'trending'
+        ? [last.trendRank, last.createdAt, last.id, anchor] : [last.score, last.createdAt, last.id])).toString('base64url') : null;
+    return { posts: page, nextCursor };
+  }
+
+  async function clips(viewer: string | null) {
+    const { rows } = await pool.query(`select ${projection} from posts p ${joins}
+      where p.hidden_at is null and p.published and p.kind='video'
+      order by p.created_at desc nulls last,p.id desc nulls last limit 3`, [viewer]);
+    return rows;
+  }
+
+  async function engage(post: string, actor: string, action: { vote: number } | { saved: boolean }) {
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      const locked = await client.query('select author_account from posts where id=$1 and hidden_at is null and published for update', [post]);
+      if (!locked.rowCount) throw new HttpError(404, 'This post is unavailable.');
+      const owner = locked.rows[0].author_account;
+      if ('vote' in action) {
+        const value = action.vote;
+        const { rows: [old] } = await client.query('select value from votes where post=$1 and visitor=$2', [post, actor]);
+        const previous = old?.value ?? 0;
+        if (previous !== value) {
+          if (value) {
+            await client.query('insert into votes values ($1,$2,$3) on conflict(post,visitor) do update set value=excluded.value', [post,actor,value]);
+          } else await client.query('delete from votes where post=$1 and visitor=$2', [post,actor]);
+          await client.query('update posts set score=score+$2 where id=$1', [post,value-previous]);
+          if (previous === 1 || value === 1) await recordEngagement(client,post,owner,actor,'moxie',value === 1);
+        }
+      } else {
+        const change = action.saved
+          ? await client.query('insert into bookmarks(account,post) values ($1,$2) on conflict do nothing', [actor,post])
+          : await client.query('delete from bookmarks where account=$1 and post=$2', [actor,post]);
+        if (change.rowCount) await recordEngagement(client,post,owner,actor,'save',action.saved);
+      }
+      await client.query('commit');
+    } catch (error) {
+      await client.query('rollback');
+      throw error;
+    } finally { client.release(); }
+    return find(post, actor);
+  }
+
+  async function comment(post: string, viewer: string, author: string, body: string, gifSlug: string | null, parentId: string | null) {
+    const comment = { id: randomUUID(), author, authorId: viewer, body, createdAt: Date.now(), gifSlug, parentId, likes: 0, liked: false };
+    const { rows: [inserted] } = await pool.query<{ parentAuthor: string | null }>(`
+      with parent as (select coalesce(a.handle,c.author) as author from comments c left join accounts a on a.id=c.author_account
+        where c.id=$7 and c.post=$1),
+      updated as (update posts set comment_count=comment_count+1 where id=$1 and hidden_at is null and published
+        and ($7::uuid is null or exists (select 1 from parent)) returning id),
+      inserted as (insert into comments(id,post,author,body,created_at,gif_slug,parent_id,author_account)
+        select $2,id,$3,$4,$5,$6,$7,$8 from updated returning id)
+      select (select author from parent) as "parentAuthor" from inserted`,
+    [post, comment.id, author, body, comment.createdAt, gifSlug, parentId, viewer]);
+    if (!inserted) throw new HttpError(404, parentId ? 'This reply target is unavailable.' : 'This post is unavailable.');
+    return { comment: { ...comment, parentAuthor: inserted.parentAuthor }, post: await find(post, viewer) };
+  }
+
+  return { find, feed, clips, engage, comment };
+}

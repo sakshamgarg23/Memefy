@@ -1,0 +1,25 @@
+{
+  "communities": [
+    { "id": "reactions", "name": "Reactions", "description": "For when a picture says it better." },
+    { "id": "animals", "name": "Animals", "description": "Pets, wildlife, and their questionable decisions." },
+    { "id": "work-school", "name": "Work & school", "description": "Deadlines, group projects, and meetings that could’ve been emails." },
+    { "id": "relatable", "name": "Relatable", "description": "The little things that happen to all of us." }
+  ],
+  "posts": [
+    { "id": "group-chat-loop", "title": "The group chat after I say “quick question”", "community": "relatable", "kind": "video", "media": "/memes/group-chat-loop.webm", "poster": "/memes/group-chat.jpg", "alt": "A grumpy cat waits at a computer while messages go unanswered.", "tags": "cat messages no reply texting" },
+    { "id": "panic-mode", "title": "Pick a partner", "community": "reactions", "alt": "A startled chihuahua on a sofa. When the teacher says pick a partner.", "tags": "dog nervous panic awkward classroom" },
+    { "id": "one-more-tab", "title": "One more tab", "community": "work-school", "alt": "A tired student stares past his laptop. Me opening another tab to solve the first tab.", "tags": "study laptop computer tabs tired procrastination" },
+    { "id": "the-box-is-fine", "title": "The box is fine", "community": "animals", "alt": "An orange cat overflows a cardboard box. The box is fine. Thanks for asking.", "tags": "cat orange cardboard stubborn unimpressed" },
+    { "id": "midnight-loop", "title": "Checking the fridge again like anything changed", "community": "relatable", "kind": "video", "media": "/memes/midnight-loop.webm", "poster": "/memes/fridge-again.jpg", "alt": "A person checks the fridge again and again as the clock gets later.", "tags": "snack hungry food late night kitchen" },
+    { "id": "dont-laugh", "title": "Trying not to laugh", "community": "reactions", "alt": "A woman in an office covers her smile. When the joke is funnier because you can’t laugh.", "tags": "funny laughter office meeting giggle smile" },
+    { "id": "quick-call", "title": "Quick call?", "community": "work-school", "alt": "A man in a tie looks skeptically at a webcam. Quick call? It was not quick.", "tags": "office teams zoom meeting coworker" },
+    { "id": "budget-plans", "title": "Making budget plans", "community": "animals", "alt": "A raccoon clasps its hands in the dark. Me making plans with money I don’t have.", "tags": "raccoon broke money scheming suspicious" },
+    { "id": "tomorrow-problem", "title": "Tomorrow’s problem", "community": "relatable", "alt": "Someone hides under a pink blanket with popcorn. I have so much to do. Good night.", "tags": "sleep couch blanket lazy procrastination" },
+    { "id": "suspicious-sip", "title": "Suspicious sip", "community": "reactions", "alt": "A woman raises an eyebrow while sipping coffee. Me when the story changes midway.", "tags": "side eye skeptical gossip coffee tea" },
+    { "id": "pop-quiz", "title": "The pop quiz", "community": "work-school", "alt": "A student in glasses looks baffled by a piece of paper. I studied everything except this.", "tags": "exam test college university homework class" },
+    { "id": "in-five", "title": "Leaving in five", "community": "animals", "alt": "A shiba inu gives a look from a car seat. When they say we’re leaving in five.", "tags": "dog waiting on my way side eye car late" },
+    { "id": "fridge-again", "title": "The midnight fridge", "community": "relatable", "alt": "A person in pajamas stares into the fridge. Checking the fridge for a plot twist.", "tags": "snack hungry food late night kitchen" },
+    { "id": "instructions-unclear", "title": "Instructions unclear", "community": "reactions", "alt": "A man lifts his hands in confusion. When the instructions are it’s obvious.", "tags": "confused what unclear baffled question" },
+    { "id": "group-chat", "title": "Waiting on the group chat", "community": "relatable", "alt": "A grumpy orange cat at an old computer. Me waiting for the group chat to reply.", "tags": "cat no reply patient messages left on read" }
+  ]
+}

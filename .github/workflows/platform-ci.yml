@@ -1,0 +1,70 @@
+name: Platform CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_USER: memeify_ci
+          POSTGRES_PASSWORD: memeify_ci
+          POSTGRES_DB: memeify_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U memeify_ci -d memeify_test"
+          --health-interval 5s --health-timeout 3s --health-retries 15
+    env:
+      DATABASE_URL: postgresql://memeify_ci:memeify_ci@127.0.0.1:5432/memeify_test
+      TURBO_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:platform
+      - run: pnpm test:platform
+      - run: node --test site/test/*.test.mjs
+      - name: Apply concurrent migrations
+        shell: bash
+        run: |
+          pnpm db:migrate &
+          first=$!
+          pnpm db:migrate &
+          second=$!
+          result=0
+          wait "$first" || result=1
+          wait "$second" || result=1
+          exit "$result"
+      - run: pnpm test:db
+      - run: docker compose config --quiet
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d
+      - name: Check gateway routes
+        run: |
+          curl --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/health/ready
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/v1/categories
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8080/api/posts
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8080/
+          docker compose exec -T worker ffmpeg -version
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down --volumes

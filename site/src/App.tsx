@@ -1,0 +1,556 @@
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import {
+  ArrowLeft, ArrowUpRight, Bookmark, CircleUserRound, Clock3, Flame, House, LogIn, Menu, Play, Plus, RefreshCw, Search, Sticker, Video, X,
+} from 'lucide-react';
+import { ApiError, type Account, type Community, type Post, type Vote, matchesSearch, postPath, request, send, stored } from './community';
+import { AccountDialog, AccountSettings } from './Account';
+import { BrandLogo } from './BrandLogo';
+import { Composer } from './Composer';
+import { CommunityIcon, PostCard, PostPage, type PostActions } from './Post';
+import { ThemeToggle } from './ThemeToggle';
+import { FocusMode } from './FocusMode';
+import { ProfilePage } from './Profile';
+import { trendingScore } from './trending';
+import { Leaderboard } from './Leaderboard';
+import { Trophy } from 'lucide-react';
+const boardPath = () => /^\/leaderboard\/?$/.test(location.pathname);
+
+type View = 'home' | 'trending' | 'videos' | 'saved' | 'leaderboard' | { community: string };
+const NAV = [
+  { id: 'home', title: 'Home', icon: House },
+  { id: 'trending', title: 'Trending', icon: Flame },
+  { id: 'videos', title: 'Videos', icon: Video },
+  { id: 'saved', title: 'Saved', icon: Bookmark },
+  { id: 'leaderboard', title: 'Leaderboard', icon: Trophy },
+] as const;
+const SAVE_KEY = 'memeify:saved';
+interface FeedPage { communities: Community[]; posts: Post[]; nextCursor?: string | null; clips?: Post[] }
+
+function linkedPost() {
+  const path = /^\/posts\/([a-z0-9-]{1,96})\/?$/.exec(location.pathname);
+  if (path) return path[1];
+  const params = new URLSearchParams(location.search);
+  return params.get('post') ?? params.get('meme');
+}
+
+function linkedProfile() {
+  return /^\/u\/([a-f0-9-]{36})\/?$/.exec(location.pathname)?.[1] ?? null;
+}
+
+export function App() {
+  const [communities, setCommunities] = useState<Community[]>([]);
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [view, setView] = useState<View>(() => boardPath() ? 'leaderboard' : 'home');
+  const [sort, setSort] = useState<'top' | 'new'>('top');
+  const [query, setQuery] = useState('');
+  const [openId, setOpenId] = useState<string | null>(linkedPost);
+  const [profileId, setProfileId] = useState(linkedProfile);
+  const [composing, setComposing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [platform, setPlatform] = useState(false);
+  const [account, setAccount] = useState<Account | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const [authenticationAvailable, setAuthenticationAvailable] = useState(true);
+  const pendingParticipation = useRef<(() => void) | undefined>(undefined);
+  const [mobile, setMobile] = useState(() => matchMedia('(max-width: 630px)').matches);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const navigation = useRef<HTMLDialogElement>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [moreLoading, setMoreLoading] = useState(false);
+  const [moreError, setMoreError] = useState('');
+  const [remoteClips, setRemoteClips] = useState<Post[]>([]);
+  const [linked, setLinked] = useState<Post | null>(null);
+  const [linkError, setLinkError] = useState('');
+  const [queryText, setQueryText] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [feedback, setFeedback] = useState('');
+  const [shareUrl, setShareUrl] = useState('');
+  const [saved] = useState(() => {
+    const value = stored<unknown>(SAVE_KEY, []);
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+  });
+  const voting = useRef(new Set<string>());
+  const [votingIds, setVotingIds] = useState<string[]>([]);
+  const search = useRef<HTMLInputElement>(null);
+  const byId = new Map(communities.map((community) => [community.id, community]));
+  const activeCommunity = typeof view === 'object' ? byId.get(view.community) : undefined;
+  const openPost = linked?.id === openId ? linked : posts.find((post) => post.id === openId);
+  const openCommunity = openPost && byId.get(openPost.community);
+  const clips = platform ? remoteClips : posts.filter((post) => post.kind === 'video').slice(0, 3);
+  const now = Date.now();
+  const visible = platform ? (view === 'saved' ? posts.filter((post) => post.saved) : posts) : posts
+    .filter((post) => {
+      if (activeCommunity && post.community !== activeCommunity.id) return false;
+      if (view === 'videos' && post.kind !== 'video') return false;
+      if (view === 'saved' && !saved.includes(post.id)) return false;
+      if (view === 'trending' && trendingScore(post, now) <= 0) return false;
+      return matchesSearch(post, byId.get(post.community)?.name ?? '', query);
+    })
+    .sort((first, second) => (view === 'trending' ? trendingScore(second, now) - trendingScore(first, now)
+      : sort === 'top' ? second.score - first.score : 0) || second.createdAt - first.createdAt || second.id.localeCompare(first.id));
+
+  const filters = new URLSearchParams({ order: view === 'trending' ? 'trending' : sort });
+  if (typeof view === 'object') filters.set('category', view.community);
+  if (view === 'videos') filters.set('kind', 'video');
+  if (view === 'saved') filters.set('saved', '1');
+  if (queryText) filters.set('q', queryText);
+  const feedQuery = filters.toString();
+  const loadVersion = useRef(0);
+
+  useEffect(() => {
+    const media = matchMedia('(max-width: 630px)');
+    const sync = () => { setMobile(media.matches); setMenuOpen(false); };
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
+    const panel = navigation.current;
+    if (!panel) return;
+    panel.close();
+    if (!mobile) panel.show();
+    else if (menuOpen) panel.showModal();
+  }, [mobile, menuOpen]);
+
+  function closeMenu() {
+    if (mobile) navigation.current?.close();
+    setMenuOpen(false);
+  }
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQueryText(query.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    request<{ account: Account | null; authenticationAvailable?: boolean }>('/api/account', { signal: controller.signal })
+      .then((data) => {
+        const available = data.authenticationAvailable !== false;
+        setAccount(data.account);
+        setAuthenticationAvailable(available);
+        if (available) setPlatform(true);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setOpenId(linkedPost()); setProfileId(linkedProfile()); setLinkError('');
+      setView(previous => boardPath() ? 'leaderboard' : previous === 'leaderboard' ? 'home' : previous);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (!openPost) return;
+    const path = postPath(openPost.id);
+    if (location.pathname !== path) history.replaceState(history.state, '', path + location.hash);
+    const previousTitle = document.title;
+    document.title = `${openPost.title} · Memeify`;
+    if (location.hash === '#comments') document.getElementById('comments')?.scrollIntoView();
+    return () => { document.title = previousTitle; };
+  }, [openPost?.id, openPost?.title]);
+
+  useEffect(() => {
+    if (openId) return;
+    const controller = new AbortController();
+    loadVersion.current++;
+    setLoading(true);
+    setCursor(null);
+    setMoreLoading(false);
+    setMoreError('');
+    setLoadError('');
+    request<FeedPage>(`/api/posts?${feedQuery}`, { signal: controller.signal })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setCommunities(data.communities);
+        setPosts(data.posts);
+        setCursor(data.nextCursor ?? null);
+        setRemoteClips(data.clips ?? []);
+        if (data.nextCursor !== undefined) setPlatform(true);
+      })
+      .catch((error: Error) => { if (!controller.signal.aborted) setLoadError(error.message); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [reload, feedQuery, account?.id, openId]);
+
+  useEffect(() => {
+    if (!openId) return;
+    const controller = new AbortController();
+    setLinkError('');
+    request<Post & { communities: Community[] }>(`/api/posts/${encodeURIComponent(openId)}`, { signal: controller.signal })
+      .then(({ communities: categories, ...post }) => {
+        if (controller.signal.aborted) return;
+        setCommunities(categories);
+        setLinked(post);
+      })
+      .catch((error: Error) => { if (!controller.signal.aborted) setLinkError(error.message); });
+    return () => controller.abort();
+  }, [openId, platform, account?.id, reload]);
+
+  async function loadMore() {
+    if (!cursor || moreLoading) return;
+    const version = loadVersion.current;
+    setMoreLoading(true);
+    setMoreError('');
+    try {
+      const page = await request<FeedPage>(`/api/posts?${feedQuery}&cursor=${encodeURIComponent(cursor)}`);
+      if (loadVersion.current !== version) return;
+      setPosts((previous) => [...previous, ...page.posts.filter((post) => !previous.some((item) => item.id === post.id))]);
+      setCursor(page.nextCursor ?? null);
+    } catch (reason) {
+      if (loadVersion.current === version) setMoreError((reason as Error).message);
+    } finally { if (loadVersion.current === version) setMoreLoading(false); }
+  }
+
+
+  useEffect(() => {
+    function heartbeat() {
+      if (document.visibilityState === 'visible') {
+        void send('/api/presence', 'POST', { automated: navigator.webdriver === true }).catch(() => {});
+      }
+    }
+    heartbeat();
+    const timer = window.setInterval(heartbeat, 25_000);
+    document.addEventListener('visibilitychange', heartbeat);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', heartbeat);
+    };
+  }, []);
+
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || document.querySelector('dialog:modal')) return;
+      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable]')) return;
+      event.preventDefault();
+      search.current?.focus();
+    }
+    window.addEventListener('keydown', focusSearch);
+    return () => window.removeEventListener('keydown', focusSearch);
+  }, []);
+
+  function changeView(next: View) {
+    closeMenu();
+    if (next === 'leaderboard') {
+      if (!boardPath()) history.pushState(null, '', '/leaderboard');
+      setOpenId(null); setProfileId(null); setLinked(null);
+    } else if (openId || profileId || boardPath()) showFeed();
+    setView(next);
+    setQuery('');
+    setQueryText('');
+    window.scrollTo({ top: 0 });
+  }
+
+  function changeCommunity(id: string) {
+    changeView({ community: id });
+  }
+
+  function refresh() {
+    setLoadError('');
+    setLoading(true);
+    setReload((previous) => previous + 1);
+  }
+
+  function showFeed() {
+    history.pushState(null, '', '/');
+    setOpenId(null);
+    setProfileId(null);
+    setLinked(null);
+    window.scrollTo(0, 0);
+  }
+
+  function showPost(event: MouseEvent<HTMLAnchorElement>, post: Post) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    document.querySelectorAll('video').forEach((video) => video.pause());
+    history.pushState({ fromFeed: true }, '', event.currentTarget.href);
+    setOpenId(post.id);
+    setLinked(post);
+    setLinkError('');
+    window.scrollTo(0, 0);
+  }
+
+  function updatePost(post: Post) {
+    setLinked((previous) => previous?.id === post.id ? post : previous);
+    if (platform) {
+      setPosts((previous) => previous.map((item) => item.id === post.id ? post : item));
+      return;
+    }
+    setPosts((previous) => [post, ...previous.filter((current) => current.id !== post.id)]
+      .sort((first, second) => second.createdAt - first.createdAt));
+  }
+
+  function addPost(post: Post) {
+    updatePost(post);
+    changeCommunity(post.community);
+    setSort('new');
+    setComposing(false);
+    setFeedback('Post published.');
+    if (platform) refresh();
+  }
+
+  function canParticipate(resume?: () => void, expired = false) {
+    if (account && !expired) return true;
+    if (expired) setAccount(null);
+    pendingParticipation.current = resume;
+    setSigningIn(true);
+    return false;
+  }
+
+  function dismissSignIn() {
+    pendingParticipation.current = undefined;
+    setSigningIn(false);
+  }
+
+  function completeSignIn(next: Account) {
+    const resume = pendingParticipation.current;
+    setAccount(next);
+    dismissSignIn();
+    resume?.();
+  }
+
+  function createPost() {
+    if (canParticipate(() => setComposing(true))) setComposing(true);
+  }
+
+  async function signOut() {
+    try {
+      await send('/api/account/logout', 'POST', {});
+      setAccount(null);
+      setSettings(false);
+      setLinked(null);
+      setPosts([]);
+    } catch (error) { setFeedback((error as Error).message); }
+  }
+
+  async function vote(post: Post, value: Vote) {
+    if (voting.current.has(post.id)) return;
+    voting.current.add(post.id);
+    setVotingIds([...voting.current]);
+    try {
+      updatePost(await send<Post>(`/api/posts/${post.id}/vote`, 'PUT', { value }));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) canParticipate(() => void vote(post, value), true);
+      else setFeedback((error as Error).message);
+    } finally {
+      voting.current.delete(post.id);
+      setVotingIds([...voting.current]);
+    }
+  }
+
+  async function share(post: Post) {
+    const url = new URL(postPath(post.id), location.origin).href;
+    setShareUrl('');
+    try {
+      await navigator.clipboard.writeText(url);
+      setFeedback('Post link copied.');
+    } catch {
+      setShareUrl(url);
+      setFeedback('Copy the post link.');
+    }
+  }
+
+  function actions(post: Post): PostActions {
+    return {
+      saved: platform ? Boolean(post.saved) : saved.includes(post.id),
+      voting: votingIds.includes(post.id),
+      onVote: (item, value) => {
+        if (account && !account.verified) { setSettings(true); return; }
+        const resume = () => void vote(item, value);
+        if (canParticipate(resume)) resume();
+      },
+      onSave: (item) => {
+        if (account && !account.verified) { setSettings(true); return; }
+        const resume = () => void send<Post>(`/api/posts/${item.id}/bookmark`, 'PUT', { saved: !item.saved })
+          .then(updatePost).catch((error: Error) => {
+            if (error instanceof ApiError && error.status === 401) canParticipate(resume, true);
+            else setFeedback(error.message);
+          });
+        if (canParticipate(resume)) resume();
+      },
+      onShare: (item) => void share(item),
+    };
+  }
+
+  const title = activeCommunity?.name ?? (view === 'trending' ? 'Trending' : view === 'videos' ? 'Video memes' : view === 'saved' ? 'Saved posts' : 'The meme feed.');
+  const description = activeCommunity?.description ?? (view === 'videos' ? 'Clips from every community.'
+    : view === 'trending' ? 'Recent memes ranked by Moxies, comments, and freshness.'
+    : view === 'saved' ? 'Find the memes you saved.' : 'Find a community or post a meme of your own.');
+
+  function openAccount() {
+    closeMenu();
+    if (account) setSettings(true);
+    else canParticipate();
+  }
+
+  return (
+    <>
+      <header className="site-header">
+        <div className="header-inner">
+          <button type="button" className="icon-button mobile-menu-button" aria-label="Open menu" aria-expanded={mobile && menuOpen}
+            aria-controls="site-navigation" onClick={() => setMenuOpen(true)}><Menu size={22} aria-hidden="true" /></button>
+          <button type="button" className="brand" aria-label="Memeify home" onClick={() => changeView('home')}>
+            <BrandLogo />
+          </button>
+          <form className="search-box" role="search" onSubmit={(event) => {
+            event.preventDefault();
+            if (openId || profileId || boardPath()) { showFeed(); setView('home'); }
+            setQueryText(query.trim());
+          }}>
+            <Search size={19} aria-hidden="true" />
+            <input ref={search} aria-label="Search posts" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search memes…" />
+            {query
+              ? <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); search.current?.focus(); }}><X size={17} aria-hidden="true" /></button>
+              : <kbd aria-hidden="true">/</kbd>}
+          </form>
+          <div className="header-actions">
+            {!mobile && <ThemeToggle />}
+            {!mobile && <button className="button account-button" type="button" onClick={openAccount}>
+              {account ? 'Account' : 'Sign in'}
+            </button>}
+            <button type="button" className="button button-accent new-post" disabled={communities.length === 0}
+              onClick={createPost}><Plus size={19} aria-hidden="true" /> Create post</button>
+          </div>
+        </div>
+      </header>
+
+      <div className="layout">
+        <aside className="sidebar">
+          <dialog ref={navigation} id="site-navigation" className="navigation-panel" aria-label="Menu"
+            onCancel={(event) => { event.preventDefault(); closeMenu(); }}
+            onClick={(event) => { if (mobile && event.target === event.currentTarget) {
+              const bounds = event.currentTarget.getBoundingClientRect();
+              if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeMenu();
+            } }}>
+          {mobile && (
+            <div className="mobile-menu-heading"><h2>Menu</h2><button className="icon-button" type="button" aria-label="Close menu" onClick={closeMenu}><X size={22} aria-hidden="true" /></button></div>
+          )}
+          <nav aria-label="Browse Memeify">
+            <div className="nav-group">
+              {NAV.map(({ id, title: name, icon: Icon }) => (
+                <button type="button" key={id} aria-current={view === id ? 'page' : undefined} onClick={() => changeView(id)}>
+                  <Icon size={19} aria-hidden="true" /> {name}
+                </button>
+              ))}
+              <FocusMode onOpen={closeMenu} onLimit={() => { closeMenu(); setComposing(false); setSettings(false); dismissSignIn(); }} />
+            </div>
+            {communities.length > 0 && (
+              <div className="nav-group community-nav">
+                <h2>Communities</h2>
+                {communities.map((community) => (
+                  <button type="button" key={community.id} aria-current={activeCommunity?.id === community.id ? 'page' : undefined} onClick={() => changeCommunity(community.id)}>
+                    <CommunityIcon id={community.id} name={community.name} /> {community.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </nav>
+          {mobile && <div className="nav-group mobile-menu-settings">
+            <ThemeToggle showLabel />
+            <button type="button" onClick={openAccount}>
+              {account ? <CircleUserRound size={19} aria-hidden="true" /> : <LogIn size={19} aria-hidden="true" />}
+              {account ? 'Account' : 'Sign in'}
+            </button>
+          </div>}
+          </dialog>
+        </aside>
+
+        {view === 'leaderboard' && !openId && !profileId ? <Leaderboard key={account?.id ?? 'guest'} account={account}
+          onAccount={openAccount} onCreate={createPost} /> : profileId ? <ProfilePage key={profileId} id={profileId} refreshToken={reload} /> : openId ? <main className="feed" id="feed">
+          <a className="button back-to-feed" href="/" onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            if (history.state?.fromFeed) history.back();
+            else showFeed();
+          }}><ArrowLeft size={17} aria-hidden="true" /> Back to feed</a>
+          {linkError ? <p className="empty" role="alert">{linkError}</p> : openPost && openCommunity
+            ? <PostPage key={openPost.id} post={openPost} community={openCommunity} actions={actions(openPost)} accountId={account?.id} refreshToken={reload}
+              onUpdated={updatePost} platform={platform} onParticipate={canParticipate} />
+            : <p className="empty" role="status">Loading post…</p>}
+        </main> : <main className="feed" id="feed">
+          <header className="feed-intro" data-enter>
+            <div>
+              <h1>{title}</h1>
+              <p>{description}</p>
+            </div>
+            {activeCommunity
+              ? <CommunityIcon id={activeCommunity.id} name={activeCommunity.name} />
+              : <Sticker className="feed-decoration" size={79} strokeWidth={1.45} aria-hidden="true" />}
+          </header>
+          <div className="feed-controls">
+            {view === 'trending' ? <span className="muted">Past 7 days</span> : <div className="feed-sort" role="group" aria-label="Sort posts">
+              <button type="button" aria-pressed={sort === 'top'} onClick={() => setSort('top')}><Flame size={17} aria-hidden="true" /> Top</button>
+              <button type="button" aria-pressed={sort === 'new'} onClick={() => setSort('new')}><Clock3 size={16} aria-hidden="true" /> New</button>
+            </div>}
+            <div className="feed-info">
+              <span aria-live="polite">{loading ? 'Updating…' : `${visible.length} ${visible.length === 1 ? 'post' : 'posts'}`}</span>
+              <button type="button" className="icon-button" aria-label="Refresh feed" disabled={loading} onClick={refresh}><RefreshCw size={17} aria-hidden="true" /></button>
+            </div>
+          </div>
+          {loadError && <div className="empty" role="alert"><p>{loadError}</p><button type="button" className="button" onClick={refresh}>Retry</button></div>}
+          {visible.length > 0 && (
+            <div className="post-list">
+              {visible.map((post) => {
+                const community = byId.get(post.community);
+                return community && <PostCard key={post.id} post={post} community={community} actions={actions(post)}
+                  onOpen={showPost} onCommunity={changeCommunity} />;
+              })}
+            </div>
+          )}
+          {cursor && <div className="feed-more">
+            {moreError && <p role="alert">{moreError}</p>}
+            <button className="button" type="button" onClick={() => void loadMore()} disabled={moreLoading}>
+              {moreLoading ? 'Loading posts…' : 'Load more posts'}
+            </button>
+          </div>}
+          {!visible.length && !loading && !loadError && (
+            <div className="empty">
+              <h2>{query ? 'No matches' : view === 'saved' ? 'No saved posts yet' : view === 'trending' ? 'No trending posts yet' : 'Nothing here yet'}</h2>
+              <p>{query ? 'Try a different search.' : view === 'saved' ? 'Save a post to find it here later.'
+                : view === 'trending' ? 'Recent posts appear here as they get Moxies and comments.' : 'Be the first to post in this feed.'}</p>
+              {query
+                ? <button type="button" className="button" onClick={() => setQuery('')}>Clear search</button>
+                : view !== 'saved' && <button type="button" className="button button-accent" onClick={createPost}>Create post</button>}
+            </div>
+          )}
+        </main>}
+
+        {view !== 'leaderboard' && !openId && !profileId && clips.length > 0 && (
+          <aside className="clips" aria-labelledby="clips-title">
+            <div className="clips-heading"><h2 id="clips-title">Latest clips</h2><Video size={19} aria-hidden="true" /></div>
+            {clips.map((clip) => (
+              <a href={postPath(clip.id)} className="clip" key={clip.id} onClick={(event) => showPost(event, clip)}>
+                <span className="clip-media">
+                  {clip.poster
+                    ? <img src={clip.poster} alt="" loading="lazy" />
+                    : <video muted playsInline preload="none" aria-hidden="true" />}
+                  <span className="clip-play"><Play size={15} fill="currentColor" aria-hidden="true" /></span>
+                </span>
+                <span className="clip-title">{clip.title}</span>
+              </a>
+            ))}
+            <button type="button" className="clips-more" onClick={() => changeView('videos')}>Browse videos <ArrowUpRight size={17} aria-hidden="true" /></button>
+          </aside>
+        )}
+      </div>
+      {feedback && (
+        <div className="notice" role="status">
+          <span>{feedback}</span>
+          {shareUrl && <input aria-label="Post link" readOnly value={shareUrl} onFocus={(event) => event.currentTarget.select()} />}
+          <button type="button" aria-label="Dismiss message" onClick={() => { setFeedback(''); setShareUrl(''); }}><X size={17} aria-hidden="true" /></button>
+        </div>
+      )}
+      {composing && <Composer communities={communities} defaultCommunity={activeCommunity?.id} platform={platform}
+        onAuthRequired={() => { canParticipate(undefined, true); }} onPublished={addPost} onClose={() => setComposing(false)} />}
+      {signingIn && <AccountDialog available={authenticationAvailable} onAccount={completeSignIn} onClose={dismissSignIn} />}
+      {settings && account && <AccountSettings account={account} onAccount={(next) => { setAccount(next); refresh(); }}
+        onSignOut={() => void signOut()} onClose={() => setSettings(false)} />}
+    </>
+  );
+}

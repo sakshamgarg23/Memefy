@@ -1,0 +1,367 @@
+import { randomUUID } from 'node:crypto';
+import { leaderboard } from './leaderboard.js';
+import type { Mailer } from './mailbox.js';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { readKlipyAppKey } from '../../../site/server/klipy.mjs';
+import { contentTypes, detectMedia, sendFile } from '../../../site/server/media.mjs';
+import { HttpError, identity, parse, uuid } from './identity.js';
+import { feedFields, postFields, postId, posts, type Pool } from './posts.js';
+
+const uploadLimit = 25 * 1024 * 1024;
+const crawler = /bot\b|crawler|spider|headless|lighthouse|^curl\/|^wget\/|^undici/i;
+const unconfirmed = 'Page load without a browser check-in';
+const uploadName = /^[a-f0-9-]{36}\.(?:jpg|png|gif|webp|mp4|webm)$/;
+const params = z.object({ id: postId });
+
+interface Options {
+  pool: Pool;
+  mailer?: Mailer;
+  dataDir: string;
+  secure: boolean;
+  processMedia: boolean;
+  adminPassword?: string;
+  klipyAppKey?: string;
+  listCategories: () => Promise<{ id: string; name: string; description: string }[]>;
+}
+
+export function communityRoutes(app: FastifyInstance, options: Options) {
+  const { pool, secure } = options;
+  const auth = identity(pool, secure, options.adminPassword, options.mailer);
+  const store = posts(pool);
+  const uploads = join(options.dataDir, 'uploads');
+  const gifAppKey = () => options.klipyAppKey ?? readKlipyAppKey();
+  let uploading = 0;
+  let lastPrune = 0;
+  type Feed = z.infer<typeof feedFields>;
+  const loadFeed = async (input: Feed, viewer: string | null) => {
+    const [communities, page, clips] = await Promise.all([
+      options.listCategories(), store.feed(input, viewer), input.cursor ? [] : store.clips(viewer),
+    ]);
+    return { communities, ...page, clips };
+  };
+  const publicFeed = new Map<string, { expiresAt: number; page: ReturnType<typeof loadFeed> }>();
+
+  async function writeGuard(request: FastifyRequest) {
+    const { headers } = request;
+    if (headers['x-memeify-request'] !== '1' || (headers['sec-fetch-site'] && headers['sec-fetch-site'] !== 'same-origin')
+      || (headers.origin && headers.origin !== `${secure ? 'https' : 'http'}://${headers.host}`)) {
+      throw new HttpError(403, 'Open Memeify to make this request.');
+    }
+  }
+
+  app.addHook('onRequest', async (request) => {
+    if (['POST', 'PUT', 'DELETE'].includes(request.method)) await writeGuard(request);
+  });
+
+  app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer' }, async (request: FastifyRequest, body: Buffer) => {
+    try {
+      return await new Response(new Uint8Array(body), {
+        headers: { 'Content-Type': request.headers['content-type'] ?? '' },
+      }).formData();
+    } catch { throw new HttpError(400, 'Could not read the upload.'); }
+  });
+
+  app.get('/api/account', async (request) => ({ account: await auth.session(request) }));
+  app.get('/api/klipy/config', async () => ({ appKey: gifAppKey() || null }));
+  app.post('/api/account/mailbox/code', auth.requestCode);
+  app.post('/api/account/mailbox/verify', auth.verifyExisting);
+  let guestBoard: { expires: number; data: ReturnType<typeof leaderboard> } | undefined;
+  app.get('/api/leaderboard', async (request, reply) => {
+    const viewer = await auth.session(request);
+    if (viewer?.id) {
+      await auth.limit(reply, 'board:read:' + viewer.id, 40, 60000);
+      return leaderboard(pool, viewer.id);
+    }
+    if (guestBoard && guestBoard.expires > Date.now()) return guestBoard.data;
+    const data = leaderboard(pool, null);
+    guestBoard = { expires: Date.now() + 2000, data };
+    try { return await data; }
+    catch (error) { if (guestBoard?.data === data) guestBoard = undefined; throw error; }
+  });
+  app.post('/api/account/register', (request, reply) => auth.authenticate(request, reply, true));
+  app.post('/api/account/login', (request, reply) => auth.authenticate(request, reply, false));
+  app.post('/api/account/logout', async (request, reply) => {
+    await auth.logout(request, reply);
+    return { account: null };
+  });
+  app.get('/api/account/username', async (request, reply) => {
+    const account = await auth.requireAccount(request);
+    await auth.limit(reply, `username-check:${account.id}`, 40, 60_000);
+    const { handle } = parse(z.object({ handle: z.string().trim().max(100) }), request.query);
+    return auth.availability(account.id, handle);
+  });
+  app.put('/api/account/username', async (request, reply) => {
+    const account = await auth.requireAccount(request);
+    await auth.limit(reply, `username-change:${account.id}`, 5, 3600_000);
+    const { handle } = parse(z.object({ handle: z.string().trim().max(100) }), request.body);
+    if (handle === account.handle) return { account: await auth.session(request) };
+    const result = await auth.rename(account.id, handle);
+    publicFeed.clear();
+    return result;
+  });
+
+  app.get('/api/profiles/:id', async (request) => {
+    const { id } = parse(z.object({ id: uuid }), request.params);
+    const { rows: [profile] } = await pool.query<{ id: string; handle: string }>('select id,handle from accounts where id=$1', [id]);
+    if (!profile) throw new HttpError(404, 'This profile is unavailable.');
+    const [recentPosts, recentComments, totals] = await Promise.all([
+      pool.query(`select id,title,kind,(case when kind='image' then media else poster end) as preview,alt,score,
+        created_at::float8 as "createdAt" from posts where author_account=$1 and published and hidden_at is null
+        order by created_at desc,id desc limit 24`, [id]),
+      pool.query(`select c.id,c.post,p.title,c.body,c.gif_slug is not null as "hasGif",c.created_at::float8 as "createdAt"
+        from comments c join posts p on p.id=c.post and p.published and p.hidden_at is null where c.author_account=$1
+        order by c.created_at desc,c.id desc limit 24`, [id]),
+      pool.query(`select count(*)::int as posts,coalesce(sum(score),0)::int as moxies,
+        (select count(*)::int from comments c join posts p on p.id=c.post and p.published and p.hidden_at is null
+          where c.author_account=$1) as comments from posts where author_account=$1 and published and hidden_at is null`, [id]),
+    ]);
+    return { ...profile, posts: recentPosts.rows, comments: recentComments.rows, stats: totals.rows[0] };
+  });
+
+  app.get('/api/posts', async (request) => {
+    const account = await auth.session(request);
+    const input = parse(feedFields, request.query);
+    if (input.saved && !account) return { communities: await options.listCategories(), posts: [], nextCursor: null, clips: [] };
+    if (account || input.q || input.cursor) return loadFeed(input, account?.id ?? null);
+    const key = JSON.stringify(input);
+    const cached = publicFeed.get(key);
+    const now = Date.now();
+    if (cached && cached.expiresAt > now) return cached.page;
+    const page = loadFeed(input, null);
+    if (publicFeed.size >= 48) publicFeed.delete(publicFeed.keys().next().value!);
+    publicFeed.set(key, { expiresAt: now + 10_000, page });
+    try { return await page; }
+    catch (error) {
+      if (publicFeed.get(key)?.page === page) publicFeed.delete(key);
+      throw error;
+    }
+  });
+
+  app.get('/api/posts/:id', async (request) => {
+    const account = await auth.session(request);
+    const [post, communities] = await Promise.all([
+      store.find(parse(params, request.params).id, account?.id ?? null), options.listCategories(),
+    ]);
+    return { ...post, communities };
+  });
+
+  app.put('/api/posts/:id/vote', async (request, reply) => {
+    const account = await auth.requireVerified(request);
+    await auth.limit(reply, `vote:${account.id}`, 90, 60_000);
+    const { value } = parse(z.object({ value: z.union([z.literal(-1), z.literal(0), z.literal(1)]) }), request.body);
+    const post = await store.engage(parse(params, request.params).id, account.id, { vote: value });
+    publicFeed.clear();
+    return post;
+  });
+
+  app.put('/api/posts/:id/bookmark', async (request, reply) => {
+    const user = await auth.requireVerified(request);
+    await auth.limit(reply, `bookmark:${user.id}`, 90, 60_000);
+    const { id } = parse(params, request.params);
+    const { saved } = parse(z.object({ saved: z.boolean() }), request.body);
+    return store.engage(id, user.id, { saved });
+  });
+
+  app.get('/api/posts/:id/comments', async (request) => {
+    const { id } = parse(params, request.params);
+    const viewer = await auth.session(request);
+    await store.find(id, viewer?.id ?? null);
+    const before = parse(z.object({ before: z.coerce.number().int().positive().default(Number.MAX_SAFE_INTEGER) }), request.query).before;
+    const { rows } = await pool.query(`select c.id,coalesce(a.handle,c.author) as author,c.author_account as "authorId",c.body,
+      c.gif_slug as "gifSlug",c.parent_id as "parentId",coalesce(pa.handle,p.author) as "parentAuthor",c.created_at::float8 as "createdAt",
+      (select count(*)::int from comment_likes l where l.comment=c.id) as likes,
+      exists(select 1 from comment_likes l where l.comment=c.id and l.account=$3) as liked
+      from comments c left join accounts a on a.id=c.author_account left join comments p on p.id=c.parent_id
+      left join accounts pa on pa.id=p.author_account where c.post=$1 and c.created_at<$2 order by c.created_at desc,c.id desc limit 100`,
+    [id, before, viewer?.id ?? null]);
+    return rows.reverse();
+  });
+
+  app.post('/api/posts/:id/comments', async (request, reply) => {
+    const account = await auth.requireAccount(request);
+    await auth.limit(reply, `comment:${account.id}`, 15, 60_000);
+    const { body, gifSlug, parentId } = parse(z.object({
+      body: z.string().trim().max(700).default(''),
+      gifSlug: z.string().regex(/^[a-z0-9_-]{1,180}$/i).optional(),
+      parentId: uuid.optional(),
+    }).refine((comment) => Boolean(comment.body || comment.gifSlug)), request.body);
+    if (gifSlug && !gifAppKey()) throw new HttpError(503, 'GIF replies are unavailable.');
+    const comment = await store.comment(parse(params, request.params).id, account.id, account.handle, body, gifSlug ?? null, parentId ?? null);
+    publicFeed.clear();
+    return comment;
+  });
+
+  app.put('/api/posts/:id/comments/:commentId/like', async (request, reply) => {
+    const account = await auth.requireAccount(request);
+    await auth.limit(reply, `comment-like:${account.id}`, 90, 60_000);
+    const { id, commentId } = parse(z.object({ id: postId, commentId: uuid }), request.params);
+    const { liked } = parse(z.object({ liked: z.boolean() }), request.body);
+    const visibleComment = `select c.id from comments c join posts p on p.id=c.post
+      where c.id=$1 and c.post=$3 and p.published and p.hidden_at is null`;
+    if (liked) await pool.query(`insert into comment_likes(comment,account) select target.id,$2 from (${visibleComment}) target
+      on conflict do nothing`, [commentId, account.id, id]);
+    else await pool.query(`delete from comment_likes where comment in (${visibleComment}) and account=$2`, [commentId, account.id, id]);
+    const { rows: [result] } = await pool.query(`select
+      (select count(*)::int from comment_likes where comment=target.id) as likes,
+      exists(select 1 from comment_likes where comment=target.id and account=$2) as liked from (${visibleComment}) target`,
+    [commentId, account.id, id]);
+    if (!result) throw new HttpError(404, 'This comment is unavailable.');
+    return result;
+  });
+
+  app.post('/api/posts/:id/report', async (request, reply) => {
+    const account = await auth.requireAccount(request);
+    await auth.limit(reply, `report:${account.id}`, 8, 600_000);
+    const { id } = parse(params, request.params);
+    const { reason } = parse(z.object({ reason: z.string().trim().min(3).max(300) }), request.body);
+    await store.find(id, account.id);
+    await pool.query('insert into reports values ($1,$2,$3,$4) on conflict do nothing', [id, account.id, reason, Date.now()]);
+    return { ok: true };
+  });
+
+  app.get('/api/uploads/:id', async (request, reply) => {
+    const account = await auth.session(request);
+    const admin = await auth.session(request, true);
+    const { id } = parse(params, request.params);
+    const { rows: [job] } = await pool.query<{ status: string }>(
+      'select status from media_jobs where post=$1 and (owner=$2 or (owner is null and $3))',
+      [id, account?.id ?? null, Boolean(admin)]);
+    if (!job) throw new HttpError(404, 'Upload not found.');
+    const post = job.status === 'ready' ? await store.find(id, account?.id ?? auth.visitor(request, reply)) : undefined;
+    return { status: job.status, post };
+  });
+
+  function upload(admin: boolean) {
+    const authors = new WeakMap<FastifyRequest, { id: string; handle: string }>();
+    return {
+      bodyLimit: uploadLimit + 16_384,
+      async preParsing(request: FastifyRequest, reply: FastifyReply, payload: NodeJS.ReadableStream) {
+        if (admin) await auth.requireAdmin(request);
+        const author = admin ? { id: auth.visitor(request, reply), handle: 'Memeify' } : await auth.requireAccount(request);
+        await auth.limit(reply, `upload:${admin ? 'admin' : author.id}`, 8, 3600_000);
+        if (uploading >= 3) throw new HttpError(503, 'Uploads are busy. Try again shortly.');
+        uploading++;
+        reply.raw.once('close', () => { uploading--; });
+        authors.set(request, author);
+        return payload;
+      },
+      async handler(request: FastifyRequest, reply: FastifyReply) {
+        const author = authors.get(request)!;
+        const form = request.body;
+        if (!(form instanceof FormData)) throw new HttpError(415, 'Upload a meme file.');
+        const meta = parse(postFields, Object.fromEntries(form));
+        const file = form.get('media');
+        if (!(file instanceof File) || !file.size) throw new HttpError(400, 'Choose an image or video.');
+        if (file.size > uploadLimit) throw new HttpError(413, 'Upload a file up to 25 MB.');
+        const bytes = Buffer.from(await file.arrayBuffer());
+        const format = detectMedia(bytes);
+        if (!format) throw new HttpError(415, 'Use a supported image or video file.');
+        const id = randomUUID();
+        const name = `${id}.${format.ext}`;
+        const path = join(uploads, name);
+        const temporary = `${path}.pending`;
+        await mkdir(uploads, { recursive: true });
+        try {
+          await writeFile(temporary, bytes, { flag: 'wx' });
+          await rename(temporary, path);
+          const values = [id, meta.title, meta.community, author.handle, meta.body, format.kind, `/media/${name}`, meta.alt || meta.title, Date.now()];
+          const insert = `insert into posts(id,title,community,author,body,kind,media,alt,tags,created_at,published,author_account)
+            values($1,$2,$3,$4,$5,$6,$7,$8,'',$9,$10,$11) returning id`;
+          if (options.processMedia) {
+            await pool.query(`with pending as (${insert})
+              insert into media_jobs(post,owner,source,available_at) select id,$11,$12,$9 from pending`,
+            [...values, false, admin ? null : author.id, name]);
+          } else await pool.query(insert, [...values, true, admin ? null : author.id]);
+        } catch (error) {
+          await rm(temporary, { force: true });
+          await rm(path, { force: true });
+          if (typeof error === 'object' && error && 'code' in error && error.code === '23503') {
+            throw new HttpError(400, 'Choose a community.');
+          }
+          throw error;
+        }
+        publicFeed.clear();
+        return options.processMedia ? reply.code(202).send({ id, status: 'queued' })
+          : reply.code(201).send(await store.find(id, author.id));
+      },
+    };
+  }
+
+  app.route({ method: 'POST', url: '/api/posts', ...upload(false) });
+  app.route({ method: 'POST', url: '/api/admin/posts', ...upload(true) });
+  app.get('/media/:name', { exposeHeadRoute: true }, async (request, reply) => {
+    const { name } = parse(z.object({ name: z.string().regex(uploadName) }), request.params);
+    const { rowCount } = await pool.query('select 1 from posts where (media=$1 or poster=$1) and hidden_at is null and published',
+      [`/media/${name}`]);
+    if (!rowCount) throw new HttpError(404, 'Media not found.');
+    reply.hijack();
+    if (!sendFile(request.raw, reply.raw, join(uploads, name), contentTypes[name.split('.')[1]!]!, 'public, max-age=60')) {
+      reply.raw.writeHead(404).end();
+    }
+  });
+
+  async function recordPresence(request: FastifyRequest, reply: FastifyReply, checkedIn: boolean, automated = false) {
+    if (await auth.session(request, true)) return;
+    const visitor = auth.visitor(request, reply);
+    const agent = request.headers['user-agent'] ?? '';
+    const reason = crawler.test(agent) ? 'Crawler or scripted user agent'
+      : automated ? 'Browser automation signal' : checkedIn ? null : unconfirmed;
+    const now = Date.now();
+    if (now - lastPrune > 600_000) {
+      lastPrune = now;
+      await pool.query('delete from presence where seen_at<$1', [now - 86_400_000]);
+    }
+    await pool.query(`insert into presence values ($1,$2,$3) on conflict(id) do update
+      set seen_at=excluded.seen_at, reason=case when excluded.reason=$5 and presence.seen_at>$6 then presence.reason else excluded.reason end
+      where presence.seen_at<$4 or ($7 and presence.reason=$5)`,
+    [visitor, now, reason, now - 10_000, unconfirmed, now - 120_000, checkedIn]);
+  }
+
+  app.post('/api/presence', async (request, reply) => {
+    const { automated } = parse(z.object({ automated: z.boolean() }), request.body);
+    await recordPresence(request, reply, true, automated);
+    return { ok: true };
+  });
+
+  app.post('/api/admin/login', (request, reply) => auth.adminLogin(request, reply));
+  app.post('/api/admin/logout', async (request, reply) => {
+    await auth.requireAdmin(request);
+    await auth.logout(request, reply, true);
+    return { signedIn: false };
+  });
+  app.get('/api/admin/stats', async (request) => {
+    await auth.requireAdmin(request);
+    const asOf = Date.now();
+    const [{ rows }, communities] = await Promise.all([
+      pool.query<{ reason: string | null; total: number; online: number }>(`select reason,count(*)::int as total,
+        count(*) filter(where seen_at >= $1)::int as online from presence where seen_at >= $2 group by reason`,
+      [asOf - 120_000, asOf - 86_400_000]),
+      options.listCategories(),
+    ]);
+    const online = { visitor: 0, suspected: 0, unconfirmed: 0 };
+    const lastDay = { ...online };
+    for (const row of rows) {
+      const type = row.reason === unconfirmed ? 'unconfirmed' : row.reason ? 'suspected' : 'visitor';
+      online[type] += row.online;
+      lastDay[type] += row.total;
+    }
+    return { asOf, online, lastDay, communities, processesUploads: options.processMedia,
+      signals: rows.filter((row) => row.reason && row.reason !== unconfirmed) };
+  });
+  app.get('/api/admin/reports', async (request) => {
+    await auth.requireAdmin(request);
+    const { rows } = await pool.query(`select p.id,p.title,count(*)::int as count,string_agg(r.reason, ' · ' order by r.created_at) as reasons
+      from reports r join posts p on p.id=r.post where p.hidden_at is null group by p.id,p.title order by count desc,p.id limit 30`);
+    return rows;
+  });
+  app.post('/api/admin/hide/:id', async (request) => {
+    await auth.requireAdmin(request);
+    await pool.query('update posts set hidden_at=$2 where id=$1 and hidden_at is null', [parse(params, request.params).id, Date.now()]);
+    publicFeed.clear();
+    return { ok: true };
+  });
+  return (request: FastifyRequest, reply: FastifyReply) => recordPresence(request, reply, false);
+}

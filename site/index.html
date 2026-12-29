@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" data-type="product">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f3f4ec" />
+    <script>
+      {
+        let theme;
+        try { theme = localStorage.getItem('memeify:theme'); } catch {}
+        if (theme !== 'light' && theme !== 'dark') {
+          theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#101010' : '#f3f4ec';
+      }
+    </script>
+    <meta name="page-type" content="product" />
+    <meta name="site-kind" content="other" />
+    <meta name="description" content="Post image and video memes, browse communities, and join the discussion." />
+    <meta property="og:title" content="Memeify — The meme community" />
+    <meta property="og:description" content="Post image and video memes, browse communities, and join the discussion." />
+    <meta property="og:image" content="./memes/group-chat.jpg" />
+    <link rel="icon" type="image/webp" href="/memeify-cat.webp" />
+    <title>Memeify — The meme community</title>
+  </head>
+  <body>
+    <a class="skip-link" href="#feed">Skip to feed</a>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

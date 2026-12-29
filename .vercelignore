@@ -1,0 +1,7 @@
+.env*
+.memeify-data/
+.turbo/
+node_modules/
+dist-site/
+apps/*/dist/
+packages/*/dist/

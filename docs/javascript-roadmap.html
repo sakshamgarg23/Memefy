@@ -1,0 +1,888 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A hands-on JavaScript roadmap from functions and objects to React, Next.js, and coding interviews.">
+  <title>JavaScript Study Guide · React, Next.js & Interviews</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #faf8f3;
+      --white: #fffdf9;
+      --ink: #24323e;
+      --muted: #455765;
+      --line: #d4dbe0;
+      --divider: #a5b2bc;
+      --accent: #2b506d;
+      --accent-hover: #214059;
+      --accent-text: #f8fbfd;
+      --hero: #e9f0f5;
+      --code: #edf2f6;
+      --code-ink: #263e51;
+      --note: #f0f4f0;
+      --note-edge: #6c8678;
+      --focus: #88531e;
+      --mono: Consolas, "Liberation Mono", monospace;
+      --ui: "Segoe UI", system-ui, sans-serif;
+      --reading: Calibri, "Segoe UI", system-ui, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { scroll-padding-top: 1.5rem; }
+    body { margin: 0; font: 1.125rem/1.65 var(--reading); color: var(--ink); background: var(--paper); }
+    a { color: var(--accent); text-underline-offset: .22em; }
+    a:hover { text-decoration-thickness: .13em; }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
+    p { margin: 0 0 .9rem; }
+    h1, h2, h3, h4 { line-height: 1.1; margin: 0; }
+    .wrap { width: min(75rem, calc(100% - 3rem)); margin-inline: auto; }
+    .skip { position: absolute; z-index: 2; top: .5rem; left: .5rem; padding: .6rem 1rem; color: var(--ink); background: var(--white); transform: translateY(-180%); }
+    .skip:focus { transform: translateY(0); }
+    .hero { background: var(--hero); }
+    .masthead { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap; min-height: 4.3rem; border-bottom: 1px solid var(--divider); }
+    .masthead span { font: 650 .84rem/1.5 var(--ui); letter-spacing: .045em; }
+    .masthead a { padding: .6rem 0; }
+    .hero-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: clamp(2rem, 6vw, 6rem); align-items: center; padding-block: clamp(3.25rem, 7vw, 6rem); }
+    h1 { color: var(--ink); font: 670 clamp(2.65rem, 6.4vw, 5.65rem)/1.03 var(--ui); letter-spacing: -.045em; }
+    .hero-copy { max-width: 34rem; margin: 1.4rem 0 1.6rem; color: var(--muted); font-size: clamp(1.14rem, 1.5vw, 1.3rem); }
+    .action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: .55rem .95rem; border: 1px solid var(--accent); border-radius: .45rem; background: var(--accent); color: var(--accent-text); font: 650 .92rem/1.2 var(--ui); text-decoration: none; cursor: pointer; transition: transform .16s ease, background .16s ease; }
+    .action:hover { background: var(--accent-hover); transform: translateY(-2px); }
+    .action:active { transform: translateY(0); }
+    .demo { border: 1px solid var(--divider); border-radius: .75rem; background: var(--white); min-width: 0; }
+    .demo h2 { padding: .88rem 1.15rem; border-bottom: 1px solid var(--line); font: 650 1rem/1.25 var(--ui); }
+    .demo-body { padding: 1.15rem; }
+    .demo pre { margin: 0 0 1rem; padding: .85rem 1rem; font-size: .93rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .demo form { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+    .demo label { display: block; font-size: .83rem; }
+    .demo input { display: block; width: 7rem; margin-top: .25rem; }
+    .demo output { align-self: center; margin-top: 1rem; color: var(--accent); font: 700 1.1rem/1.1 var(--mono); overflow-wrap: anywhere; }
+    .layout { display: grid; grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr); gap: clamp(1.5rem, 5vw, 4.5rem); padding-block: 2.35rem 4rem; align-items: start; }
+    aside { position: sticky; top: 1.25rem; max-height: calc(100dvh - 2.5rem); overflow: auto; scrollbar-width: thin; padding: .25rem .6rem .4rem .25rem; }
+    aside h2 { font: 650 .96rem/1.3 var(--ui); }
+    .progress-label { display: block; font-size: .9rem; color: var(--muted); margin-block: .6rem .2rem; }
+    progress { display: block; width: 100%; height: .45rem; accent-color: var(--accent); }
+    .contents { list-style: none; padding: 0; margin: .8rem 0 0; }
+    .contents a { display: flex; align-items: center; gap: .65rem; min-height: 2.25rem; padding: .2rem .35rem; border-radius: .35rem; font-size: 1rem; text-decoration: none; color: var(--ink); }
+    .contents a:hover, .contents a:focus-visible { background: var(--hero); }
+    .contents span { font: .75rem var(--mono); color: var(--accent); }
+    main { min-width: 0; }
+    .tools { display: flex; align-items: end; gap: .65rem; flex-wrap: wrap; margin-bottom: 1.7rem; }
+    .search-field { flex: 1 1 13rem; display: grid; gap: .3rem; font-weight: 650; }
+    input[type="search"], input[type="number"] { min-height: 44px; padding: .48rem .65rem; border: 1px solid #7b8c98; border-radius: .4rem; background: var(--white); color: var(--ink); font: inherit; }
+    input::placeholder { color: var(--muted); opacity: 1; }
+    .search-field input { width: 100%; }
+    .search-status { flex: 1 0 100%; margin: 0; font-size: .88rem; color: var(--muted); }
+    .study-plan { padding: clamp(1rem, 3vw, 1.7rem); margin-bottom: 2.7rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--hero); }
+    .study-plan h2 { font: 650 1.5rem/1.22 var(--ui); margin-bottom: .65rem; }
+    .study-plan p:last-child { margin-bottom: 0; }
+    .chapter { padding-block: 1.6rem 2.6rem; border-top: 1px solid var(--divider); scroll-margin-top: 1.25rem; }
+    .chapter-head { display: flex; justify-content: space-between; align-items: start; gap: .75rem 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+    .chapter h2 { font: 650 clamp(1.75rem, 3.45vw, 2.7rem)/1.15 var(--ui); letter-spacing: -.028em; }
+    .topic-group { margin-top: 1.85rem; }
+    .topic-group h3 { font: 650 1.25rem/1.3 var(--ui); }
+    .topic-group .definitions { margin-top: .65rem; }
+    .chapter-number { display: block; margin-bottom: .45rem; color: var(--accent); font: 700 .8rem/1 var(--mono); letter-spacing: .08em; }
+    .done { display: inline-flex; align-items: center; min-height: 44px; gap: .4rem; font-size: .86rem; color: var(--muted); cursor: pointer; }
+    .done input { width: 1.06rem; height: 1.06rem; margin: 0; accent-color: var(--accent); }
+    .intro { max-width: 66ch; }
+    .definitions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.7rem; margin: 1.2rem 0 1.4rem; }
+    .term { padding: .65rem 0 .75rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+    dt { font: 650 1rem/1.4 var(--ui); }
+    dd { margin: .22rem 0 0; color: var(--muted); }
+    code { font-family: var(--mono); font-size: .9em; }
+    pre { max-width: 100%; overflow: auto; margin: 1rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: .5rem; white-space: pre; color: var(--code-ink); background: var(--code); font: .94rem/1.6 var(--mono); tab-size: 2; }
+    pre code { font: inherit; }
+    .comment { color: var(--muted); }
+    .practice { margin: .9rem 0 0; padding: .7rem .9rem; border-left: 3px solid var(--note-edge); background: var(--note); }
+    .practice p { margin: 0; }
+    .practice p + p { margin-top: .45rem; }
+    .worked { margin-top: 1.4rem; }
+    summary { cursor: pointer; padding-block: .6rem; font-weight: 700; }
+    .worked h4 { margin-block: 1rem .55rem; }
+    .reference { margin: .7rem 0 0; font-size: .9rem; }
+    .problem-list { display: grid; gap: .6rem; margin-top: 1.2rem; }
+    .problem { padding: 0 .9rem; border: 1px solid var(--line); border-radius: .35rem; background: var(--white); }
+    .problem summary { min-height: 44px; }
+    .problem p { margin-bottom: .7rem; color: var(--muted); }
+    .problem .reference { padding-bottom: .25rem; }
+    .footer { border-top: 1px solid var(--line); padding-block: 1.5rem 2rem; color: var(--muted); }
+    [data-enter] { animation: enter .5s ease-out both; }
+    @keyframes enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    @media (max-width: 58rem) { .layout { gap: 1.5rem; } }
+    @media (max-width: 47rem) {
+      .wrap { width: calc(100% - 2rem); }
+      .hero-grid, .layout { grid-template-columns: minmax(0, 1fr); }
+      aside { position: static; max-height: none; overflow: visible; padding: 0; }
+      .contents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .1rem .5rem; }
+      .contents a { min-height: 44px; }
+      .hero-grid { padding-block: 2.7rem; }
+    }
+    @media (max-width: 54rem) { .definitions { grid-template-columns: minmax(0, 1fr); } }
+    @media (prefers-reduced-motion: reduce) { [data-enter] { animation: none; } .action { transition: none; } }
+    @media print {
+      .hero { color: black; background: white; }
+      h1 { color: black; }
+      .layout { display: block; padding-block: 1rem; }
+      .demo, .masthead, .action, aside, .tools, .done, .footer, .skip { display: none !important; }
+      pre { white-space: pre-wrap; color: black; background: #f0f0f0; }
+      .comment { color: #444; }
+      .term, pre, .practice { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to lessons</a>
+  <header class="hero" id="top">
+    <div class="wrap">
+      <div class="masthead">
+        <span>Study guide</span>
+        <a href="#interview">LeetCode &amp; interview practice</a>
+      </div>
+      <div class="hero-grid" data-enter>
+        <div>
+          <h1>JavaScript<br>study guide</h1>
+          <p class="hero-copy">Learn the language one topic at a time. Start with functions and objects, then use what you know to read React and Next.js code and solve interview problems.</p>
+          <a class="action" href="#functions">Start with functions</a>
+        </div>
+        <section class="demo" aria-labelledby="demo-heading">
+          <h2 id="demo-heading">Try a booking calculation</h2>
+          <div class="demo-body">
+            <pre><code>const booking = {
+  hourlyRate: 600,
+  minutes: 30
+};
+
+function getBookingCost(booking) {
+  const hours = booking.minutes / 60;
+  return booking.hourlyRate * hours;
+}</code></pre>
+            <form id="booking-demo" hidden>
+              <label for="minutes">Session minutes<input id="minutes" type="number" value="30" min="0" max="1440" step="1" required></label>
+              <button class="action" type="submit">Run</button>
+              <output id="booking-total" for="minutes" aria-live="polite">₹300</output>
+            </form>
+          </div>
+        </section>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap layout">
+    <aside aria-labelledby="contents-title">
+      <h2 id="contents-title">Contents</h2>
+      <div id="progress-panel" hidden>
+        <label class="progress-label" for="progress-bar" id="progress-label">0 of 12 chapters done</label>
+        <progress id="progress-bar" value="0" max="12"></progress>
+      </div>
+      <nav aria-label="Chapters">
+        <ol class="contents">
+          <li><a href="#basics"><span>01</span> Language basics</a></li>
+          <li><a href="#functions"><span>02</span> Functions</a></li>
+          <li><a href="#objects"><span>03</span> Objects</a></li>
+          <li><a href="#collections"><span>04</span> Arrays &amp; strings</a></li>
+          <li><a href="#internals"><span>05</span> Scope &amp; behavior</a></li>
+          <li><a href="#modules"><span>06</span> Modules &amp; tooling</a></li>
+          <li><a href="#browser"><span>07</span> Browser JavaScript</a></li>
+          <li><a href="#async"><span>08</span> Async &amp; APIs</a></li>
+          <li><a href="#react"><span>09</span> React bridge</a></li>
+          <li><a href="#next"><span>10</span> Next.js bridge</a></li>
+          <li><a href="#frontend"><span>11</span> Frontend interview topics</a></li>
+          <li><a href="#interview"><span>12</span> LeetCode &amp; mock interview</a></li>
+        </ol>
+      </nav>
+    </aside>
+
+    <main id="main">
+      <form class="tools" id="topic-search" role="search" hidden>
+        <label class="search-field" for="search">Find a topic or problem
+          <input id="search" type="search" placeholder="Try closures, fetch, or Two Sum" autocomplete="off">
+        </label>
+        <button class="action" type="reset">Clear search</button>
+        <p class="search-status" id="search-status" role="status"></p>
+      </form>
+
+      <section class="study-plan" aria-labelledby="plan-title">
+        <h2 id="plan-title">Your five-day plan</h2>
+        <p><strong>Dec 27</strong> · Chapters 1–3. <strong>Dec 28</strong> · Chapter 4 and an easy array problem. <strong>Dec 29</strong> · Chapters 5–7 and the closure drill. <strong>Dec 30</strong> · Chapter 8, then try Chapter 9. <strong>Dec 31</strong> · Read Chapter 10 and do a mock interview from Chapter 12. Use Chapter 11 to check the broader frontend topics as you practice.</p>
+        <p>Predict the output → type the example → change one input → explain the result. Use <strong>Ctrl + Shift + J</strong> in Chrome or Edge on Windows for the plain JavaScript snippets. JSX examples belong in a React project.</p>
+      </section>
+
+      <section class="chapter" id="basics" aria-labelledby="basics-title">
+        <div class="chapter-head">
+          <h2 id="basics-title"><span class="chapter-number">01</span>Language basics</h2>
+          <label class="done" hidden><input type="checkbox"> Mark complete</label>
+        </div>
+        <p class="intro">Learn to name a value, ask a question about it, and repeat a step. Those are the building blocks of a function.</p>
+        <dl class="definitions">
+          <div class="term"><dt>Variable</dt><dd>A name you use to refer to a value. In <code>let price = 100</code>, <code>price</code> is the name and <code>100</code> is the value.</dd></div>
+          <div class="term"><dt>Values and types</dt><dd>A value is a piece of data. Its type tells you what kind. <code>"Hi"</code> is text (a string), <code>42</code> is a number, and <code>true</code> is a boolean (true or false). The other basic types are <code>undefined</code>, <code>null</code>, <code>bigint</code>, and <code>symbol</code>.</dd></div>
+          <div class="term"><dt><code>const</code>, <code>let</code>, <code>var</code></dt><dd>Use <code>const</code> when the name will keep the same value. Use <code>let</code> when you plan to give it a new value. <code>var</code> is older and behaves differently inside code blocks. A <code>const</code> object can still have its fields changed.</dd></div>
+          <div class="term"><dt><code>undefined</code>, <code>null</code>, <code>NaN</code></dt><dd><code>undefined</code> often means “nothing was supplied.” <code>null</code> usually means “empty on purpose.” <code>NaN</code> is what you get from an invalid number calculation, like <code>Number("hi")</code>. Check it with <code>Number.isNaN()</code>.</dd></div>
+          <div class="term"><dt><code>typeof</code> and <code>Array.isArray</code></dt><dd><code>typeof 42</code> gives <code>"number"</code>. To ask “is this a list?”, use <code>Array.isArray(value)</code>. The older <code>typeof</code> operator gives <code>"object"</code> for both arrays and <code>null</code>.</dd></div>
+          <div class="term"><dt>Conversion and coercion</dt><dd>Conversion means changing the type yourself, like <code>Number("5")</code> giving <code>5</code>. Coercion means JavaScript changes a type for you. In <code>"5" + 2</code>, it treats <code>2</code> as text and gives <code>"52"</code>.</dd></div>
+          <div class="term"><dt>Equality and comparison</dt><dd><code>===</code> asks “Are these equal as they are?” <code>5 === "5"</code> is false. <code>==</code> can change types before comparing and gives true here. <code>amount &gt;= 500</code> asks “Is it at least 500?”</dd></div>
+          <div class="term"><dt>Truthy and falsy</dt><dd>In an <code>if</code>, values can behave like true or false. <code>0</code>, <code>""</code>, <code>null</code>, <code>undefined</code>, <code>NaN</code>, and <code>0n</code> behave like false. An empty list <code>[]</code> and an empty object <code>{}</code> behave like true.</dd></div>
+          <div class="term"><dt>Logical operators</dt><dd>In a check, <code>&amp;&amp;</code> means “both,” <code>||</code> means “either,” and <code>!</code> flips true and false. <code>value ?? 10</code> uses <code>10</code> only when <code>value</code> is <code>null</code> or <code>undefined</code>. It keeps <code>0</code>.</dd></div>
+          <div class="term"><dt>Branches</dt><dd>A branch is a choice in your code. “If the order is at least ₹500, give a discount. Otherwise, charge the full price.” Write this with <code>if</code> and <code>else</code>. <code>switch</code> matches listed cases. <code>test ? a : b</code> picks a value.</dd></div>
+          <div class="term"><dt>Loops and counters</dt><dd>A loop repeats a job. <code>for...of</code> goes through the items in a list. <code>for</code> can count steps. <code>while</code> repeats while a condition is true. <code>break</code> stops the loop, and <code>continue</code> skips to its next turn.</dd></div>
+          <div class="term"><dt>Template literals</dt><dd>Text inside backticks can include a value. If <code>name</code> is <code>"Asha"</code>, <code>&#96;Hi &#36;{name}&#96;</code> gives <code>"Hi Asha"</code>.</dd></div>
+          <div class="term"><dt>Arithmetic and remainder</dt><dd>Use <code>+</code>, <code>-</code>, <code>*</code>, and <code>/</code> for math. <code>%</code> gives what’s left after division. <code>7 % 2</code> gives <code>1</code>. An even whole number has nothing left after dividing by two.</dd></div>
+        </dl>
+        <pre><code>const amount = Number("500");
+if (amount &gt;= 500) {
+  console.log(amount - 50); <span class="comment">// 450</span>
+}</code></pre>
+        <div class="practice"><p><strong>Try it.</strong> Change <code>"500"</code> to <code>"499"</code>. Add an <code>else</code> that prints the full amount. Test both inputs again.</p></div>
+      </section>
+
+      <section class="chapter" id="functions" aria-labelledby="functions-title">
+        <div class="chapter-head">
+          <h2 id="functions-title"><span class="chapter-number">02</span>Functions</h2>
+          <label class="done" hidden><input type="checkbox"> Mark complete</label>
+        </div>
+        <p class="intro"><strong>A function does a job you can ask it to do again.</strong> Think of a calculator button. Give it numbers, press it, and get an answer. The steps inside the function stay the same even when you give it different numbers.</p>
+        <dl class="definitions">
+          <div class="term"><dt>Define and call a function</dt><dd>Defining a function writes down the job. Calling it runs the job. <code>function double(n) { return n * 2; }</code> sets up the job. <code>double(4)</code> runs it and gives back <code>8</code>.</dd></div>
+          <div class="term"><dt>Parameter and argument</dt><dd>In <code>function double(n)</code>, <code>n</code> is the parameter, the name for whatever comes in. In <code>double(4)</code>, <code>4</code> is the argument, the actual value you sent.</dd></div>
+          <div class="term"><dt><code>return</code> and <code>console.log</code></dt><dd><code>return 8</code> hands <code>8</code> back so you can store it or use it in more math. <code>console.log(8)</code> prints it for you to see. Without a returned value, the call gives back <code>undefined</code>.</dd></div>
+          <div class="term"><dt>Function expression and arrow function</dt><dd>You can give a function a variable name. <code>const double = n =&gt; n * 2</code> uses the shorter arrow form. With a body in curly braces, use <code>return</code> to send back a result.</dd></div>
+          <div class="term"><dt>Default and rest parameters</dt><dd>A default is a backup input. <code>rate = 600</code> uses <code>600</code> if that input is missing or <code>undefined</code>. A rest parameter like <code>...values</code> puts any remaining inputs into a list.</dd></div>
+          <div class="term"><dt>First-class functions</dt><dd>You can treat a function like any other value. Give it a variable name, hand it to another function, or return it from a function.</dd></div>
+          <div class="term"><dt>Callbacks and higher-order functions</dt><dd>A callback is a function you hand to other code to run. You give <code>map</code> a callback to tell it what to do with each item. <code>map</code> is a higher-order function because it takes a function as an input. A function that returns a function also counts.</dd></div>
+          <div class="term"><dt>Pure functions and side effects</dt><dd>A pure function gives the same answer for the same inputs and changes nothing outside itself. <code>n =&gt; n * 2</code> is pure. Printing, saving data, and making a request are side effects.</dd></div>
+          <div class="term"><dt>Recursion and base case</dt><dd>Recursion is a function calling itself to handle a smaller job. A countdown calls itself with <code>n - 1</code>. The base case is the stop rule, such as stopping at <code>0</code>.</dd></div>
+        </dl>
+        <pre><code>function getBookingCost(booking) {
+  const hours = booking.minutes / 60;
+  return booking.hourlyRate * hours;
+}
+
+const cost = getBookingCost({ hourlyRate: 600, minutes: 30 });
+console.log(cost); <span class="comment">// 300</span></code></pre>
+        <p>Read the call as “Give this booking to <code>getBookingCost</code>.” Inside the function, <code>booking</code> is the name for the object you sent. The function reads its two properties, calculates the price, and hands <code>300</code> back to <code>cost</code>.</p>
+        <div class="practice"><p><strong>Try it.</strong> Predict the cost for 90 minutes and check your answer. Write <code>isLongBooking(booking)</code> so it returns a boolean for sessions of at least 60 minutes. Test 59, 60, and 61.</p></div>
+      </section>
+
+      <section class="chapter" id="objects" aria-labelledby="objects-title">
+        <div class="chapter-head">
+          <h2 id="objects-title"><span class="chapter-number">03</span>Objects</h2>
+          <label class="done" hidden><input type="checkbox"> Mark complete</label>
+        </div>
+        <p class="intro"><strong>An object keeps related details together under names.</strong> Think of a booking form with a box for the price and a box for the duration. <code>{ price: 300, minutes: 30 }</code> keeps both details together. A function can take the whole booking as one input.</p>
+        <dl class="definitions">
+          <div class="term"><dt>Properties and methods</dt><dd>A property is one named detail. In <code>{ minutes: 30 }</code>, <code>minutes</code> is the key and <code>30</code> is its value. Read it with <code>booking.minutes</code> or <code>booking["minutes"]</code>. A property that holds a function is a method.</dd></div>
+          <div class="term"><dt>Destructuring</dt><dd>A short way to pull out a value. <code>const { minutes } = booking</code> makes a variable called <code>minutes</code>. With a list, <code>const [first] = prices</code> takes the first item.</dd></div>
+          <div class="term"><dt>Spread and rest</dt><dd>Spread copies values into a new object or list. <code>{ ...booking, minutes: 90 }</code> copies the booking and sets the new copy's minutes. Rest collects what’s left. In <code>const { minutes, ...rest } = booking</code>, <code>rest</code> gets the other fields.</dd></div>
+          <div class="term"><dt>Optional chaining and defaults</dt><dd><code>booking.customer?.name</code> means “get the name if there’s a customer.” If the customer is missing, you get <code>undefined</code>. Add <code>?? "Guest"</code> to show “Guest” when the name is missing.</dd></div>
+          <div class="term"><dt>Object identity and reference</dt><dd><code>const other = booking</code> gives the same object a second name. Edits made through either name affect it. <code>{ minutes: 30 } === { minutes: 30 }</code> is false because you made two separate objects.</dd></div>
+          <div class="term"><dt>Mutation and immutable updates</dt><dd>Mutation changes the original, like <code>booking.minutes = 90</code>. An immutable update gives you a new booking with the change. In React, use a new object when updating this kind of state.</dd></div>
+          <div class="term"><dt>Shallow and deep copies</dt><dd>A shallow copy is new on the outside. An object inside it can still be shared with the original. A deep copy also copies the data inside. For a React update, copy each layer that changes.</dd></div>
+          <div class="term"><dt><code>Object.keys</code>, <code>values</code>, <code>entries</code></dt><dd>Given <code>{ minutes: 30 }</code>, <code>Object.keys</code> gives <code>["minutes"]</code>, <code>Object.values</code> gives <code>[30]</code>, and <code>Object.entries</code> gives <code>[["minutes", 30]]</code>.</dd></div>
+          <div class="term"><dt>Object, <code>Map</code>, and <code>Set</code></dt><dd>Use an object to describe one thing with named fields. Use a <code>Map</code> to look up one value by another, such as a count by word. Use a <code>Set</code> to keep unique values or quickly ask “Have I seen this?”</dd></div>
+          <div class="term"><dt>JSON</dt><dd>JSON is text that carries data between programs. <code>JSON.stringify</code> turns supported JavaScript data into that text. <code>JSON.parse</code> reads it back. JSON has no way to represent a function or <code>undefined</code>.</dd></div>
+        </dl>
+        <pre><code>const booking = { minutes: 30, customer: { name: "Asha" } };
+const changed = {
+  ...booking,
+  minutes: 60,
+  customer: { ...booking.customer, name: "Mira" }
+};
+console.log(booking.customer.name, changed.customer.name); <span class="comment">// Asha Mira</span></code></pre>
+        <div class="practice"><p><strong>Try it.</strong> Make a new booking with a changed customer name using spread twice. Check both the original and updated objects in the console.</p></div>
+      </section>
+      <section class="chapter" id="collections" aria-labelledby="collections-title">
+        <div class="chapter-head">
+          <h2 id="collections-title"><span class="chapter-number">04</span>Arrays &amp; strings</h2>
+          <label class="done" hidden><input type="checkbox"> Mark complete</label>
+        </div>
+        <p class="intro">An array is an ordered collection. A string is immutable text. Both give you indexed data to practice with, and arrays are how you’ll usually represent a list of items in React.</p>
+        <dl class="definitions">
+          <div class="term"><dt>Index, length, and iteration</dt><dd>An index is a position, starting at zero. In <code>["tea", "coffee"]</code>, tea is at index <code>0</code>, and the length is <code>2</code>. Iteration means going through the items one by one.</dd></div>
+          <div class="term"><dt><code>map</code></dt><dd>Make a new list by changing each item. Double every number in <code>[1, 2, 3]</code> and you get <code>[2, 4, 6]</code>.</dd></div>
+          <div class="term"><dt><code>filter</code></dt><dd>Make a new list by keeping only the items that pass a test. Keep values greater than <code>1</code> in <code>[1, 2, 3]</code> and you get <code>[2, 3]</code>.</dd></div>
+          <div class="term"><dt><code>reduce</code></dt><dd>Carry an answer from one item to the next. To add <code>[1, 2, 3]</code>, start your answer at <code>0</code> and add each number. The final answer is <code>6</code>.</dd></div>
+          <div class="term"><dt><code>find</code>, <code>includes</code>, <code>some</code>, <code>every</code></dt><dd><code>find</code> gives the first item that passes your test, or <code>undefined</code>. <code>includes</code> asks “Is this value in the list?” <code>some</code> asks “Does any item pass?” <code>every</code> asks “Do they all pass?”</dd></div>
+          <div class="term"><dt><code>forEach</code></dt><dd>Do a job once for each item, like printing each name. It returns <code>undefined</code>. Use a <code>for...of</code> loop when you need to stop early or wait for a task after each item.</dd></div>
+          <div class="term"><dt><code>slice</code> and <code>splice</code></dt><dd><code>slice(0, 2)</code> copies the first two items. <code>splice(0, 2)</code> removes the first two items from the original list and gives back what it removed.</dd></div>
+          <div class="term"><dt>Array mutation and copying</dt><dd><code>push</code> adds at the end and <code>pop</code> removes from the end. They change the original list, as do <code>sort</code> and <code>reverse</code>. <code>[...items]</code> copies the list. <code>toSorted()</code> and <code>toReversed()</code> give new lists.</dd></div>
+          <div class="term"><dt>Sort comparator</dt><dd>A comparator tells sorting which of two items comes first. The default sorts as text, so <code>10</code> can come before <code>2</code>. Use <code>(a, b) =&gt; a - b</code> to sort numbers from smallest to biggest.</dd></div>
+          <div class="term"><dt>String tools and regular expressions</dt><dd><code>trim</code> removes spaces at the ends. <code>toLowerCase</code> makes letters lowercase. <code>split</code> breaks text into a list. <code>join</code> turns a list into text. A regular expression describes a pattern, such as <code>/\d/</code> for a digit.</dd></div>
+          <div class="term"><dt>Frequency table</dt><dd>A tally of how often each value appears. For <code>["tea", "coffee", "tea"]</code>, the counts are “tea → 2” and “coffee → 1.” A <code>Map</code> can hold those counts.</dd></div>
+          <div class="term"><dt>Stack and queue</dt><dd>A stack works like a pile of plates. Take the last plate you added. A queue works like a checkout line. Serve the person who arrived first. Use <code>push</code> and <code>pop</code> to make a simple stack.</dd></div>
+        </dl>
+        <pre><code>const bookings = [{ minutes: 30 }, { minutes: 60 }, { minutes: 90 }];
+const longBookings = bookings.filter(booking =&gt; booking.minutes &gt;= 60);
+console.log(longBookings.map(booking =&gt; booking.minutes)); <span class="comment">// [60, 90]</span></code></pre>
+        <div class="practice"><p><strong>Try it.</strong> Add up the durations with a loop first, then use <code>reduce</code>. Test an empty array too.</p><p><strong>LeetCode.</strong> Start with <a href="#duplicate">Contains Duplicate</a>, then <a href="#two-sum">Two Sum</a>.</p></div>
+      </section>
+
+      <section class="chapter" id="internals" aria-labelledby="internals-title">
+        <div class="chapter-head">
+          <h2 id="internals-title"><span class="chapter-number">05</span>Scope &amp; behavior</h2>
+          <label class="done" hidden><input type="checkbox"> Mark complete</label>
+        </div>
+        <p class="intro">These concepts explain the output of common interview snippets and why functions sometimes seem to remember old values.</p>
+        <dl class="definitions">
+          <div class="term"><dt>Scope and shadowing</dt><dd>Scope means “Where can I use this name?” A <code>let</code> inside an <code>if</code> block is available inside that block. Shadowing happens when an inner block has its own variable with the same name.</dd></div>
+          <div class="term"><dt>Lexical scope</dt><dd>Where you write a function decides which nearby variables it can use. If you write a function inside <code>createCounter</code>, it can use that call's <code>count</code> variable even when you run it somewhere else.</dd></div>
+          <div class="term"><dt>Hoisting</dt><dd>JavaScript prepares declared names before it runs the statements in their scope. A function declaration can usually be called early. Reading a <code>var</code> before its assignment gives <code>undefined</code> in a fresh scope.</dd></div>
+          <div class="term"><dt>Temporal dead zone (TDZ)</dt><dd>The time when JavaScript knows a local name exists, but it is too early to use it. Reading a <code>let</code>, <code>const</code>, or class name during this time throws a <code>ReferenceError</code>.</dd></div>
+          <div class="term"><dt>Closure</dt><dd>A function can still use a variable from where you created it after the outer function has finished. A counter uses this to remember its count between calls.</dd></div>
+          <div class="term"><dt><code>this</code>, <code>call</code>, <code>apply</code>, <code>bind</code></dt><dd>When you run a regular method as <code>booking.show()</code>, <code>this</code> inside it is <code>booking</code>. <code>call</code> and <code>apply</code> let you pick <code>this</code> for one call. <code>bind</code> saves that choice in a new function. An arrow uses <code>this</code> from where you wrote it.</dd></div>
+          <div class="term"><dt>Prototypes and classes</dt><dd>A prototype is another object JavaScript can look in when a property is missing. A class is a way to describe how to make objects of one kind and give them shared methods.</dd></div>
+          <div class="term"><dt><code>new</code> and constructors</dt><dd><code>new Booking()</code> makes a booking object from a class. Its constructor is the setup function that runs when the object is created.</dd></div>
+          <div class="term"><dt>Call stack</dt><dd>JavaScript’s record of which functions are still running. If <code>first()</code> calls <code>second()</code>, <code>second()</code> goes on top and comes off when it returns.</dd></div>
+          <div class="term"><dt>Iterables, iterators, and generators</dt><dd>An iterable is something you can go through with <code>for...of</code>, like a list. Its iterator hands you the next item. A generator uses <code>yield</code> to hand back an item and pause until you ask for another.</dd></div>
+          <div class="term"><dt>Pass by value</dt><dd>A function gets a copy of what you pass. For an object, that copy points to the same object. It can change a field on the original. Giving the parameter a different object only changes what that parameter points to.</dd></div>
+          <div class="term"><dt>Execution context and strict mode</dt><dd>An execution context is the setting JavaScript uses to run some code, including the names it can see. Strict mode catches mistakes such as assigning to an undeclared variable. JavaScript modules already run in strict mode.</dd></div>
+          <div class="term"><dt>Currying and partial application</dt><dd>Currying turns a function that takes several inputs into a chain that takes them one at a time, as in <code>add(2)(3)</code>. Partial application supplies some inputs now and returns a function that takes the rest later.</dd></div>
+        </dl>
+        <details class="worked" id="hoisting-tdz">
+          <summary>Predict the output · Hoisting and TDZ</summary>
+          <pre data-drill="hoisting"><code>console.log(greet());
+function greet() { return "hi"; }
+
+console.log(rate);
+var rate = 600;
+
+{
+  console.log(minutes);
+  let minutes = 30;
+}</code></pre>
+          <details><summary>Reveal the answer</summary><p>It prints <code>"hi"</code>, then <code>undefined</code>, then throws <code>ReferenceError</code>. The function can already be used, the <code>var</code> exists before its assignment, and <code>minutes</code> is still in the TDZ. The same early read of a <code>const</code> would also throw.</p></details>
+        </details>
+        <details class="worked" id="call-stack">
+          <summary>Walk through the call stack</summary>
+          <pre data-drill="stack"><code>function first() {
+  console.log("start");
+  second();
+  console.log("end");
+}
+function second() {
+  console.log("inside second");
+}
+first();</code></pre>
+          <details><summary>Reveal the answer</summary><p><code>first()</code> prints <code>start</code> and calls <code>second()</code>. Now <code>second</code> sits on top of <code>first</code> on the stack. It prints <code>inside second</code> and comes off the stack. Then <code>first</code> resumes, prints <code>end</code>, and returns.</p></details>
+        </details>
+        <pre><code>function createCounter(start) {
+  let count = start;
+  return function next() {
+    return count++;
+  };
+}
+const next = createCounter(5);
+console.log(next(), next()); <span class="comment">// 5 6</span></code></pre>
+        <div class="practice"><p><strong>Try it.</strong> Create a second counter and predict whether calling it changes the first one.</p><p><strong>LeetCode.</strong> <a href="https://leetcode.com/problems/counter/">2620 · Counter</a> checks the closure idea. Aim for constant work per call. If your function recalculates the count from earlier calls, try keeping the current count in the closure.</p></div>
+      </section>
+
+      <section class="chapter" id="modules" aria-labelledby="modules-title">
+        <div class="chapter-head">
+          <h2 id="modules-title"><span class="chapter-number">06</span>Modules &amp; tooling</h2>
+          <label class="done" hidden><input type="checkbox"> Mark complete</label>
+        </div>
+        <dl class="definitions">
+          <div class="term"><dt>ES modules, named and default exports</dt><dd>A module is a file with code you can share. <code>export</code> makes something available, and <code>import</code> brings it into another file. Use braces to import a named export. Import the default export without braces.</dd></div>
+          <div class="term"><dt>CommonJS</dt><dd>Another way Node projects share code between files. <code>require()</code> brings it in, and <code>module.exports</code> makes it available.</dd></div>
+          <div class="term"><dt>Browser and Node.js</dt><dd>Both can run JavaScript. The browser lets it interact with the page and buttons. Node.js can run it on a server or on your computer, including scripts that read local files.</dd></div>
+          <div class="term"><dt>Package manager and lockfile</dt><dd><code>npm</code> or <code>pnpm</code> installs libraries and runs project commands. <code>package.json</code> says which libraries and commands the project uses. The lockfile remembers the exact installed versions.</dd></div>
+          <div class="term"><dt>Build, bundling, and transpiling</dt><dd>Building prepares a project to run or publish. Bundling groups code into files for loading. Transpiling rewrites code into another form, like turning JSX into regular JavaScript.</dd></div>
+          <div class="term"><dt>TypeScript</dt><dd>JavaScript with checks for what kind of data your code expects. If a function expects a number and you pass text, TypeScript can warn you while you work. Data from an API still needs checking when your program runs.</dd></div>
+          <div class="term"><dt>Errors, stack traces, and breakpoints</dt><dd>An error tells you what went wrong. The stack trace shows where it happened and which calls led there. A breakpoint pauses the program so you can look at the values.</dd></div>
+          <div class="term"><dt>Tests and assertions</dt><dd>A test runs your code with a known input. An assertion checks the answer, like “a 30-minute booking at ₹600 an hour should cost ₹300.” Also test an exact cutoff or empty input when it makes sense.</dd></div>
+        </dl>
+        <pre><code><span class="comment">// cost.js</span>
+export function getBookingCost({ hourlyRate, minutes }) {
+  return hourlyRate * (minutes / 60);
+}
+
+<span class="comment">// main.js</span>
+import { getBookingCost } from "./cost.js";
+console.assert(getBookingCost({ hourlyRate: 600, minutes: 30 }) === 300);</code></pre>
+        <div class="practice"><p><strong>Try it.</strong> Run the export and import in an existing module-enabled project. Add assertions for 0 and 60 minutes. Set a breakpoint inside the function and inspect the arguments.</p></div>
+      </section>
+
+      <section class="chapter" id="browser" aria-labelledby="browser-title">
+        <div class="chapter-head">
+          <h2 id="browser-title"><span class="chapter-number">07</span>Browser JavaScript</h2>
+          <label class="done" hidden><input type="checkbox"> Mark complete</label>
+        </div>
+        <dl class="definitions">
+          <div class="term"><dt>DOM</dt><dd>The browser’s model of the page. JavaScript can use it to find a button or change a heading. <code>querySelector</code> finds an element, and <code>textContent</code> lets you change its text.</dd></div>
+          <div class="term"><dt>Events and listeners</dt><dd>An event is something that happens, like a click. A listener is the function you ask the browser to run when it happens. <code>preventDefault()</code> can stop a browser action such as submitting a form the usual way.</dd></div>
+          <div class="term"><dt>Bubbling and delegation</dt><dd>A button click can reach the button’s parent too. That is bubbling. Delegation uses one listener on the parent to handle clicks from several buttons and checks which button was clicked.</dd></div>
+          <div class="term"><dt>Capturing, target, and propagation</dt><dd>An event can travel down through ancestors to its target (capture), then back up (bubble). <code>target</code> is where it started. <code>currentTarget</code> is where your listener is attached. <code>stopPropagation()</code> stops it from traveling farther.</dd></div>
+          <div class="term"><dt>Forms and input</dt><dd><code>input.value</code> reads what someone typed as text. <code>valueAsNumber</code> reads a number field as a number, or gives <code>NaN</code> for an empty or invalid value. <code>FormData</code> gathers values from named form fields.</dd></div>
+          <div class="term"><dt><code>localStorage</code> and <code>sessionStorage</code></dt><dd>Both let a page save small pieces of text in the browser. Local storage usually survives closing the tab. Session storage lasts for that tab’s session.</dd></div>
+          <div class="term"><dt>URL and query parameters</dt><dd>A URL is a web address. A query parameter is a setting in that address. In <code>/bookings?sort=price</code>, the setting <code>sort</code> is <code>price</code>. <code>URLSearchParams</code> helps you read or change it.</dd></div>
+          <div class="term"><dt>Debounce and throttle</dt><dd>Debounce waits until you pause, like starting a search after you stop typing. Throttle sets a maximum rate, like updating a scroll indicator at most once every 100 milliseconds.</dd></div>
+        </dl>
+        <div class="practice"><p><strong>Try it.</strong> Add a number input, a button, and an output element to a small HTML file. Attach a listener that reads the input, calls <code>getBookingCost</code>, and displays the returned value. The example at the top of this page does all three.</p></div>
+      </section>
+
+      <section class="chapter" id="async" aria-labelledby="async-title">
+        <div class="chapter-head">
+          <h2 id="async-title"><span class="chapter-number">08</span>Async &amp; APIs</h2>
+          <label class="done" hidden><input type="checkbox"> Mark complete</label>
+        </div>
+        <p class="intro">When data has to travel, your program needs a way to resume work after it arrives and a plan for when it fails.</p>
+        <dl class="definitions">
+          <div class="term" id="sync-async"><dt>Sync vs. async (synchronous and asynchronous)</dt><dd>Synchronous code does one step before moving to the next. Asynchronous code can start work and come back to the result later, like asking a server for bookings and letting the user keep clicking while it waits.</dd></div>
+          <div class="term"><dt>Promise states and chaining</dt><dd>A promise represents a result you may get later. Think of a booking request: it starts waiting (pending), succeeds (fulfills), or fails (rejects). <code>.then()</code> handles success, <code>.catch()</code> handles failure, and each gives you another promise to continue with.</dd></div>
+          <div class="term"><dt><code>async</code> and <code>await</code></dt><dd>An <code>async</code> function gives back a promise. <code>await</code> tells that function “pause here until the result is ready.” Other code can keep running. If the promise fails, <code>await</code> throws an error there.</dd></div>
+          <div class="term"><dt><code>throw</code>, <code>try</code>, <code>catch</code>, <code>finally</code></dt><dd><code>throw</code> signals a problem. Put the code that might fail in <code>try</code>, handle the problem in <code>catch</code>, and use <code>finally</code> for a step that should run either way, like hiding a loading spinner.</dd></div>
+          <div class="term"><dt>Event loop, tasks, and microtasks</dt><dd>The event loop helps the browser decide what runs next. In the example below, regular code runs first, the ready promise handler runs next as a microtask, and the timer callback runs later as a task.</dd></div>
+          <div class="term"><dt>Promise combinators</dt><dd>Ways to wait for several promises. <code>all</code> needs every promise to succeed. <code>allSettled</code> tells you every outcome. <code>race</code> uses the first outcome, even a failure. <code>any</code> uses the first success and fails if none succeed.</dd></div>
+          <div class="term"><dt>Sequential and concurrent requests</dt><dd>Sequential means starting the next request after the first finishes, useful when you need its result. Concurrent means letting independent requests run at the same time, like loading two unrelated lists.</dd></div>
+          <div class="term"><dt>API</dt><dd>An API is a way for one piece of software to ask another for data or an action. A booking API can let your page ask “What are my bookings?” and get a list back.</dd></div>
+          <div class="term"><dt>HTTP, REST, and JSON</dt><dd>HTTP is how a browser and server send requests and replies. A REST API commonly gives things like bookings an address. Use GET to read them and POST to send new data. The reply can carry JSON and a status such as <code>200</code> or <code>404</code>.</dd></div>
+          <div class="term"><dt><code>fetch</code>, <code>Response.ok</code>, and <code>response.json()</code></dt><dd><code>fetch</code> makes a web request. The server can reply with an error such as <code>404</code>, so check <code>response.ok</code>. Use <code>await response.json()</code> to read a JSON reply.</dd></div>
+          <div class="term"><dt>Cancellation, races, and loading state</dt><dd>A race can happen when an older search finishes after a newer one and might overwrite it. <code>AbortController</code> can stop a request that supports cancellation. Decide what to show while waiting, when there are results, when there are none, and when it fails.</dd></div>
+        </dl>
+        <details class="worked" id="event-loop-drill">
+          <summary>Predict the output · Synchronous code, promises, and timers</summary>
+          <pre data-drill="event-loop"><code>console.log("A");
+setTimeout(() =&gt; console.log("B"), 0);
+Promise.resolve().then(() =&gt; console.log("C"));
+console.log("D");</code></pre>
+          <details><summary>Reveal the answer</summary><p><code>A → D → C → B</code>. The main code prints <code>A</code> and <code>D</code> now. Once it finishes, the promise’s <code>.then()</code> callback runs as a microtask. The timer callback gets a later turn, even with a delay of zero.</p></details>
+        </details>
+        <pre><code>async function loadBookings(url, signal) {
+  const response = await fetch(url, { signal });
+  if (!response.ok) {
+    throw new Error("Request failed with status " + response.status);
+  }
+  return response.json();
+}</code></pre>
+        <div class="practice"><p><strong>Try it.</strong> Explain why <code>C</code> prints before <code>B</code>. In a project with a JSON endpoint, call <code>loadBookings</code> in a <code>try</code>/<code>catch</code> and check both a valid and an invalid URL.</p><p><strong>LeetCode.</strong> <a href="https://leetcode.com/problems/promise-time-limit/">2637 · Promise Time Limit</a> practices timers and promises. Start with a timeout promise and <code>Promise.race</code>. Then consider clearing the timer if the work finishes first. The race itself does not cancel the underlying work.</p></div>
+      </section>
+      <section class="chapter" id="react" aria-labelledby="react-title">
+        <div class="chapter-head">
+          <h2 id="react-title"><span class="chapter-number">09</span>React bridge</h2>
+          <label class="done" hidden><input type="checkbox"> Mark complete</label>
+        </div>
+        <p class="intro">Take the skills from the earlier chapters and apply them to UI. You already know two of the main ingredients: components are commonly functions, and props are read from an object.</p>
+        <dl class="definitions">
+          <div class="term"><dt>Components and JSX</dt><dd>A component is a piece of a screen, like a booking card. You usually write it as a function that returns JSX. JSX looks like HTML inside JavaScript, and braces insert values, like <code>&lt;p&gt;{price}&lt;/p&gt;</code>.</dd></div>
+          <div class="term"><dt>Props, children, and composition</dt><dd>Props are the inputs you give a component, like <code>price={300}</code>. <code>children</code> is what you put between its opening and closing tags. Composition means building a bigger screen by putting smaller components together.</dd></div>
+          <div class="term"><dt>Conditional rendering and keys</dt><dd>Conditional rendering means choosing what to show. If there are no bookings, show a message. Otherwise, use <code>map</code> to show a list. A key, such as a booking’s ID, helps React recognize each item when the list changes.</dd></div>
+          <div class="term"><dt>Hooks and the Rules of Hooks</dt><dd>A hook is a function that gives a component a React feature. For example, <code>useState</code> gives it memory. Call hooks like <code>useState</code> in the main body of a component or custom hook, outside loops and <code>if</code> blocks and before early returns.</dd></div>
+          <div class="term"><dt><code>useState</code> and state snapshots</dt><dd>State is the data React remembers, like how many minutes you selected. You see the value for the current render. Calling its setter asks React to render with the new value. Use <code>setCount(c =&gt; c + 1)</code> to add one to the previous count.</dd></div>
+          <div class="term"><dt>Events and controlled inputs</dt><dd><code>onClick</code> says which function to run on a click. A controlled input gets its displayed value from React state. Its <code>onChange</code> handler updates that state when you type.</dd></div>
+          <div class="term"><dt>Derived values and lifting state</dt><dd>A derived value comes from other values, like getting the cost from the rate and minutes. Lifting state means moving shared data into the nearest parent of the components that need it.</dd></div>
+          <div class="term"><dt><code>useEffect</code>, dependencies, and cleanup</dt><dd>An effect connects React to something outside it, like a timer or a subscription. Dependencies tell React which changes require the effect to run again. Cleanup stops the old timer or subscription before a new one starts or when the component leaves.</dd></div>
+          <div class="term"><dt>Refs, context, and reducers</dt><dd>A ref can remember something without updating the screen. Context lets a parent share a value with components farther down. A reducer works out the next state from the current state and an action.</dd></div>
+          <div class="term"><dt>Memoization</dt><dd>Save an earlier result so you can reuse it when the inputs are the same. In React, <code>useMemo</code> can reuse a calculation, such as an expensive list transformation.</dd></div>
+          <div class="term"><dt>Render, commit, and reconciliation</dt><dd>During render, React calls components to work out what the UI should look like. It matches up the old and new trees using things like component type and key. During commit, React applies the needed changes to the DOM.</dd></div>
+          <div class="term"><dt>Stale closures</dt><dd>A callback can remember the state from an earlier render. A timer might keep printing yesterday’s count because it closed over that earlier value. Practice explaining which render created the callback.</dd></div>
+          <div class="term"><dt>Error boundaries and Suspense</dt><dd>An error boundary can show a fallback when rendering in its child tree fails. Suspense can show a waiting UI while React waits on a supported source, like a lazy-loaded component.</dd></div>
+          <div class="term"><dt>Shared state and server state</dt><dd>Keep a value in a component when only it needs the value. Use a parent, context, or a store when multiple areas need to share it. Server state is data loaded from elsewhere, like bookings. Its loading, errors, and freshness need handling too.</dd></div>
+        </dl>
+        <pre><code>import { useState } from "react";
+
+export default function BookingCost({ hourlyRate }) {
+  const [minutes, setMinutes] = useState(30);
+  const cost = hourlyRate * (minutes / 60);
+
+  return (
+    &lt;button onClick={() =&gt; setMinutes(current =&gt; current + 15)}&gt;
+      {minutes} minutes · ₹{cost}
+    &lt;/button&gt;
+  );
+}</code></pre>
+        <div class="practice"><p><strong>Try it.</strong> Render <code>&lt;BookingCost hourlyRate={600} /&gt;</code> in a React project. Predict what changes when you click. Then show several bookings using <code>map</code> and a stable <code>id</code> for each key.</p></div>
+        <p class="reference"><a href="https://react.dev/learn">React Quick Start</a> · <a href="https://react.dev/learn/synchronizing-with-effects">Synchronizing with Effects</a> · <a href="https://react.dev/learn/preserving-and-resetting-state">Preserving and Resetting State</a></p>
+      </section>
+
+      <section class="chapter" id="next" aria-labelledby="next-title">
+        <div class="chapter-head">
+          <h2 id="next-title"><span class="chapter-number">10</span>Next.js bridge</h2>
+          <label class="done" hidden><input type="checkbox"> Mark complete</label>
+        </div>
+        <p class="intro">Next.js adds routing, rendering, and server features around React. Start with one App Router page and learn which work belongs on each side of the server/browser boundary.</p>
+        <dl class="definitions">
+          <div class="term"><dt>App Router files and dynamic segments</dt><dd>Folders in <code>app</code> help make page addresses. <code>app/bookings/page.js</code> makes <code>/bookings</code>. A <code>layout.js</code> file can add a shared page frame. A folder named <code>[id]</code> lets the same code handle addresses like <code>/bookings/42</code>.</dd></div>
+          <div class="term"><dt>Server and Client Components</dt><dd>In the App Router, a page starts as a Server Component. It can read data on the server. Use a Client Component for things like a button that responds to clicks. Put <code>'use client'</code> at the top of the file where that browser interaction starts.</dd></div>
+          <div class="term"><dt>Server/client data boundary</dt><dd>The server can read your database. The browser shows the result and responds to clicks. Send only the data the browser needs as supported props, such as the booking price. Keep credentials on the server.</dd></div>
+          <div class="term"><dt>Rendering, hydration, and streaming</dt><dd>Rendering creates what the user sees. It can happen ahead of time or when the page is requested. Hydration makes already displayed HTML interactive. Streaming sends parts of the page as they’re ready.</dd></div>
+          <div class="term"><dt>CSR, SSR, SSG, and ISR</dt><dd>CSR builds the UI in the browser. In interview shorthand, SSR creates HTML on the server for a request, SSG creates it ahead of time, and ISR can refresh generated pages after deployment.</dd></div>
+          <div class="term"><dt>Navigation and loading states</dt><dd>Use Next.js <code>Link</code> to move to another page. <code>loading.js</code> can show a waiting message. <code>error.js</code> can show an error screen for that part of the app.</dd></div>
+          <div class="term"><dt>Route Handlers and Server Actions</dt><dd>A Route Handler responds to a web request, like GET asking for a list of bookings. A Server Action runs a function on the server from your UI, like saving a booking submitted in a form.</dd></div>
+          <div class="term"><dt>Caching and revalidation</dt><dd>Caching means keeping an answer for reuse, like keeping the result of a booking search. Revalidation lets the app refresh an older answer. The exact timing depends on your project settings and Next.js version.</dd></div>
+          <div class="term"><dt>Environment variables</dt><dd>Settings your code reads when it builds or runs. They can hold things like an API address or a private key. In Next.js, values with the <code>NEXT_PUBLIC_</code> prefix can reach the browser, so only use it for public values.</dd></div>
+        </dl>
+        <pre><code><span class="comment">// app/bookings/page.jsx, in a Next.js App Router project</span>
+import BookingCost from "./BookingCost";
+
+export default function BookingPage() {
+  return &lt;BookingCost hourlyRate={600} /&gt;;
+}
+
+<span class="comment">// app/bookings/BookingCost.jsx</span>
+<span class="comment">// Add "use client" as the first statement, followed by the React example above.</span></code></pre>
+        <div class="practice"><p><strong>Try it.</strong> Put the booking page at <code>/bookings</code>. Keep the page as a Server Component, put the interactive button in the Client Component, and explain where the <code>hourlyRate</code> prop comes from.</p></div>
+        <p class="reference"><a href="https://nextjs.org/docs/app/getting-started/server-and-client-components">Next.js Server and Client Components</a> · <a href="https://nextjs.org/docs/app/getting-started/fetching-data">Fetching Data</a> · <a href="https://nextjs.org/docs/app/getting-started/linking-and-navigating">Linking and Navigating</a></p>
+      </section>
+
+      <section class="chapter" id="frontend" aria-labelledby="frontend-title">
+        <div class="chapter-head">
+          <h2 id="frontend-title"><span class="chapter-number">11</span>Frontend interview topics</h2>
+          <label class="done" hidden><input type="checkbox"> Mark complete</label>
+        </div>
+        <p class="intro">Use this chapter to check the skills beyond JavaScript. Start with HTML, CSS, and one small UI exercise. Then work through the browser, testing, TypeScript, and performance topics.</p>
+
+        <div class="topic-group" id="html-accessibility">
+          <h3>HTML and accessibility</h3>
+          <dl class="definitions">
+            <div class="term"><dt>Semantic HTML</dt><dd>Pick an element that describes its job. Use <code>&lt;button&gt;</code> for an action, <code>&lt;a&gt;</code> to go somewhere, and headings to give the page structure.</dd></div>
+            <div class="term"><dt>Forms, labels, and validation</dt><dd>A label tells people what to enter. A field’s <code>name</code> identifies its value when the form is sent. Validation checks the input, like whether a required field was filled.</dd></div>
+            <div class="term"><dt>Keyboard access and focus</dt><dd>Focus is where the next key press goes. Test whether you can reach the controls with Tab, see which one is focused, and use the page without a mouse.</dd></div>
+            <div class="term"><dt>Accessible names, alt text, and ARIA</dt><dd>An accessible name tells assistive technology what a control is. Image alt text describes useful visual information. ARIA adds meaning or state when the HTML alone cannot express it.</dd></div>
+            <div class="term"><dt>Contrast and reduced motion</dt><dd>Contrast keeps text and controls easy to see against their background. Respecting a reduced-motion preference can make moving parts of the interface easier to use.</dd></div>
+          </dl>
+          <p class="reference"><a href="https://developer.mozilla.org/en-US/docs/Learn_web_development/Core">MDN core web development modules</a> · <a href="https://www.w3.org/WAI/tutorials/forms/labels/">W3C guide to form labels</a></p>
+        </div>
+
+        <div class="topic-group" id="css-layout">
+          <h3>CSS and responsive layout</h3>
+          <dl class="definitions">
+            <div class="term"><dt>Box model and <code>box-sizing</code></dt><dd>Picture content surrounded by padding and a border, with margin outside. With <code>border-box</code>, the width you set includes padding and border.</dd></div>
+            <div class="term"><dt>Cascade, specificity, and inheritance</dt><dd>The cascade decides which CSS rule wins. When their other priorities are tied, more specific selectors win, and later rules can break a tie. Inheritance passes properties like text color from parent to child.</dd></div>
+            <div class="term"><dt>Display and normal flow</dt><dd>Normal flow is the browser’s usual placement of elements. A block usually starts on a new line. Inline text sits next to other text. <code>display: none</code> removes the element from layout.</dd></div>
+            <div class="term"><dt>Flexbox and Grid</dt><dd>Flexbox lays things out mainly along one direction, like links in a navbar. Grid sets up rows and columns together, like a gallery of booking cards.</dd></div>
+            <div class="term"><dt>Positioning and <code>z-index</code></dt><dd><code>relative</code> can place something relative to its usual spot. <code>absolute</code> takes it out of normal flow. <code>fixed</code> usually follows the viewport, and <code>sticky</code> sticks while you scroll. <code>z-index</code> orders layers within a stacking context.</dd></div>
+            <div class="term"><dt>Responsive layout, breakpoints, and units</dt><dd>A responsive layout adjusts to the space available. A media query can switch from two columns to one on a narrow screen. <code>rem</code> uses the root font size, while <code>vw</code> is based on viewport width.</dd></div>
+            <div class="term"><dt>Pseudo-classes and pseudo-elements</dt><dd><code>:focus-visible</code> styles an element while it is in a focus state where the indicator should show. <code>::before</code> styles a generated piece inside the element.</dd></div>
+            <div class="term"><dt>Overflow and shrink behavior</dt><dd>Overflow happens when content is bigger than its container. Debug by finding which element is too wide. A long word, a fixed width, or a flex item that refuses to shrink can cause sideways scrolling.</dd></div>
+          </dl>
+        </div>
+
+        <div class="topic-group" id="network-browser">
+          <h3>Browser, network, and security basics</h3>
+          <dl class="definitions">
+            <div class="term"><dt>Navigation, DNS, and HTTPS</dt><dd>When you open a page, DNS helps the browser find the server for the domain. The browser asks for the page over HTTP or HTTPS. HTTPS protects the connection in transit.</dd></div>
+            <div class="term"><dt>DOM, CSSOM, layout, paint, and compositing</dt><dd>The browser reads the HTML into a page tree and CSS into a style model. Layout works out where things go. Paint creates the visible parts. Compositing combines layers into the final view.</dd></div>
+            <div class="term"><dt><code>async</code> and <code>defer</code> scripts</dt><dd>Both can download a classic external script without stopping HTML parsing. An <code>async</code> script runs when ready. A <code>defer</code> script waits until HTML parsing is done, and deferred scripts run in document order.</dd></div>
+            <div class="term"><dt>HTTP methods and status codes</dt><dd>GET reads data, POST often creates or submits, PATCH updates part of something, and DELETE removes it. <code>2xx</code> means success, <code>4xx</code> means a request problem, and <code>5xx</code> means a server problem.</dd></div>
+            <div class="term"><dt>Cookies, sessions, and storage</dt><dd>A cookie can travel with matching requests. A session lets a server connect multiple requests to a visit or login, often using a cookie. Browser storage such as <code>localStorage</code> stays in the browser until code chooses to send it.</dd></div>
+            <div class="term"><dt>Same-origin policy and CORS</dt><dd>An origin is a scheme, host, and port. Browsers limit some access across origins. CORS lets a server tell the browser when a page from another origin may read its response.</dd></div>
+            <div class="term"><dt>XSS and CSRF</dt><dd>In XSS, unsafe input can end up running as script in a page. In CSRF, an unwanted request uses a victim’s existing browser session to act on a site. Be able to explain the difference at a high level.</dd></div>
+            <div class="term"><dt>HTTP caching and <code>ETag</code></dt><dd>Caching lets a browser or intermediary reuse a response. <code>Cache-Control</code> gives instructions about reuse. An <code>ETag</code> identifies a version so the browser can ask whether its copy is still usable.</dd></div>
+            <div class="term"><dt>Polling, Server-Sent Events, and WebSockets</dt><dd>Polling asks for updates repeatedly. Server-Sent Events let the server push updates to the page. A WebSocket keeps a connection open so both sides can send messages.</dd></div>
+          </dl>
+          <p class="reference"><a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS">MDN guide to CORS</a> · <a href="https://developer.mozilla.org/en-US/docs/Web/Security/Attacks">MDN web security concepts</a></p>
+        </div>
+
+        <div class="topic-group" id="frontend-performance">
+          <h3>Performance and debugging</h3>
+          <dl class="definitions">
+            <div class="term"><dt>Core Web Vitals (LCP, INP, CLS)</dt><dd>LCP measures when the largest visible content finishes rendering. INP measures how quickly the page responds visually to interactions. CLS measures how much content unexpectedly shifts.</dd></div>
+            <div class="term"><dt>Lazy loading, code splitting, and tree shaking</dt><dd>Lazy loading waits to load something until it is needed. Code splitting creates several bundles that can be loaded separately. Tree shaking removes unused code when the build tool can identify it.</dd></div>
+            <div class="term"><dt>Long tasks and layout thrashing</dt><dd>A long task keeps the browser’s main thread busy so clicks and drawing have to wait. Layout thrashing can happen when code repeatedly writes styles and reads positions, making the browser recalculate layout over and over.</dd></div>
+            <div class="term"><dt>Virtualized lists and pagination</dt><dd>Virtualization renders only the rows near the visible area. Pagination loads or displays the list in groups. Either can help when a table has thousands of rows.</dd></div>
+            <div class="term"><dt>DevTools Network and Performance panels</dt><dd>Use Network to see which requests took time or failed. Use Performance to see what kept the browser busy. Measure first, change one thing, then measure again.</dd></div>
+          </dl>
+          <p class="reference"><a href="https://web.dev/articles/vitals">Web Vitals reference</a></p>
+        </div>
+
+        <div class="topic-group" id="frontend-types-testing">
+          <h3>TypeScript and testing</h3>
+          <dl class="definitions">
+            <div class="term"><dt>Type aliases, interfaces, and unions</dt><dd>A type alias names a type. An interface describes an object’s shape. A union lets a value be one of several types, like <code>string | number</code>.</dd></div>
+            <div class="term"><dt>Type narrowing, <code>unknown</code>, and <code>any</code></dt><dd>Narrowing uses a check to prove what kind of value you have. <code>unknown</code> makes you check before using most operations. <code>any</code> lets you skip many type checks.</dd></div>
+            <div class="term"><dt>Generics and utility types</dt><dd>A generic keeps a type as an input, like <code>Array&lt;Booking&gt;</code>. Utility types transform existing types. <code>Pick</code> keeps selected fields, and <code>Partial</code> makes fields optional.</dd></div>
+            <div class="term"><dt>Unit, integration, and end-to-end tests</dt><dd>Unit tests check a small piece, like the booking price function. Integration tests check pieces working together. End-to-end tests run a user flow, such as filling a booking form in a browser.</dd></div>
+            <div class="term"><dt>Mocks and user-focused testing</dt><dd>A mock replaces something, such as an API, with a controlled stand-in. Check what people can see or do, like an error appearing after submission, and test more than the happy path.</dd></div>
+          </dl>
+          <p class="reference"><a href="https://www.typescriptlang.org/docs/handbook/2/narrowing.html">TypeScript handbook</a></p>
+        </div>
+
+        <div class="topic-group" id="ui-coding">
+          <h3>UI coding and frontend system design</h3>
+          <dl class="definitions">
+            <div class="term"><dt>Component boundaries and data flow</dt><dd>Decide which component owns each value. For a booking search, one parent can own the query while an input edits it and a result list displays what matches.</dd></div>
+            <div class="term"><dt>Optimistic updates</dt><dd>Show a likely result before the server confirms it, like checking a task immediately. Know what to do if the request fails and the change needs reversing.</dd></div>
+            <div class="term"><dt>Search, filters, sorting, and URL state</dt><dd>Choose which values should live in the address. If someone shares a booking search link, its filter and sort settings can show the same view on the other computer.</dd></div>
+          </dl>
+          <div class="practice">
+            <p><strong>Start with a searchable booking list.</strong> Use hard-coded data and <code>filter</code>. Give the input a label. Add an empty state and make the list fit on a small screen. Then move it into React.</p>
+            <p><strong>Next, add a form or an autocomplete.</strong> For the form, handle invalid, loading, and saved states. For the autocomplete, start with local data, then try debouncing an API call and handling an older response.</p>
+            <p><strong>Mock design question.</strong> Design a booking dashboard with filters and thousands of rows. Explain your component layout, where data lives, how you share a filtered view, and how you would test whether it feels slow.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="chapter" id="interview" aria-labelledby="interview-title">
+        <div class="chapter-head">
+          <h2 id="interview-title"><span class="chapter-number">12</span>LeetCode &amp; mock interview</h2>
+          <label class="done" hidden><input type="checkbox"> Mark complete</label>
+        </div>
+        <p class="intro">Pick one problem. State the input and output, write the simplest correct solution, and test it. Then find the repeated work you can remove. Explain the trade-off in time and extra memory out loud.</p>
+        <dl class="definitions">
+          <div class="term"><dt>Brute force</dt><dd>Try the possible answers directly. In Two Sum, see if the first number works with each later number, then do the same for the second number, and so on.</dd></div>
+          <div class="term"><dt>Optimization</dt><dd>Find a way to do the same job with less time or extra memory. In Two Sum, remember numbers you’ve already seen so you can look up the one you need.</dd></div>
+          <div class="term"><dt>Big O</dt><dd>Describes how the amount of work or memory grows as the input gets bigger. If <code>n</code> is the list size, one pass takes O(n) time, checking every pair takes O(n²), and repeatedly cutting the search in half takes O(log n).</dd></div>
+          <div class="term"><dt>Hash lookup and frequency counting</dt><dd>Remember information in a <code>Map</code> or <code>Set</code> so you can check it later without going through the entire list again. A frequency count remembers how many times you saw each value.</dd></div>
+          <div class="term"><dt>Two pointers and sliding window</dt><dd>Two pointers are two positions you move through a list, like checking letters from both ends of a word. A sliding window also uses two positions, but they mark a group of neighboring items that grows, shrinks, or moves as you scan.</dd></div>
+          <div class="term"><dt>Prefix and suffix passes</dt><dd>A prefix comes before a position and a suffix comes after it. You can walk left to right to keep a running total from the left, and right to left to do the same from the right.</dd></div>
+          <div class="term"><dt>Binary search, sorting, and greedy choices</dt><dd>Binary search checks the middle of a sorted list and throws away the half that cannot contain the answer. Sorting puts items in order. A greedy method takes the best-looking step now when you can show it still leads to the best overall answer.</dd></div>
+          <div class="term"><dt>DFS, BFS, and visited state</dt><dd>DFS explores one path as far as it can before turning back. BFS checks every nearby choice before moving farther away. Mark a place as visited so you don’t check it again.</dd></div>
+          <div class="term"><dt>Backtracking and dynamic programming</dt><dd>Backtracking tries a choice, then undoes it to try another. Dynamic programming saves answers to smaller versions of the problem so it can reuse them.</dd></div>
+          <div class="term"><dt>Edge cases and invariants</dt><dd>An edge case is a special input worth testing, like an empty list or a pair of identical numbers. An invariant is something that stays true throughout a loop. In binary search, if the answer exists, it stays inside the range you’re still searching.</dd></div>
+        </dl>
+        <div class="practice"><p><strong>Start here.</strong> Do Contains Duplicate, Two Sum, and Valid Anagram first. Try Valid Palindrome and Binary Search next. Come back for the medium problems once you can explain the earlier trade-offs.</p><p><strong>JavaScript round.</strong> Explain <a href="#hoisting-tdz">hoisting and TDZ</a>, walk through the <a href="#call-stack">call stack</a>, and predict <a href="#event-loop-drill">sync, promise, and timer output</a>. Then explain object equality and build a closure counter.</p><p><strong>Frontend coding round.</strong> Try one of the <a href="#ui-coding">booking UI exercises</a> and explain a trade-off you made.</p></div>
+        <div class="problem-list">
+          <details class="problem" id="duplicate">
+            <summary>217 · Contains Duplicate · Easy</summary>
+            <p><strong>Brute force.</strong> Compare every pair. O(n²) time, O(1) extra space.</p>
+            <p><strong>Optimize.</strong> Store seen values in a <code>Set</code>. Check before adding each item. Expected O(n) time, O(n) space.</p>
+            <p class="reference"><a href="https://leetcode.com/problems/contains-duplicate/">Open on LeetCode</a></p>
+          </details>
+          <details class="problem" id="two-sum">
+            <summary>1 · Two Sum · Easy</summary>
+            <p><strong>Brute force.</strong> Try every pair of distinct indices. O(n²) time, O(1) extra space.</p>
+            <p><strong>Optimize.</strong> For each value, look up <code>target - value</code> in a map of earlier values to indices. Expected O(n) time, O(n) extra space. Check the map before putting in the current value so the same index cannot be used twice.</p>
+            <details class="worked">
+              <summary>Reveal both JavaScript implementations</summary>
+              <h4>Check each pair</h4>
+              <pre data-example="two-sum"><code>function twoSumBrute(nums, target) {
+  for (let i = 0; i &lt; nums.length; i++) {
+    for (let j = i + 1; j &lt; nums.length; j++) {
+      if (nums[i] + nums[j] === target) return [i, j];
+    }
+  }
+  return [];
+}</code></pre>
+              <h4>Look up the value you need</h4>
+              <pre data-example="two-sum"><code>function twoSum(nums, target) {
+  const seen = new Map();
+  for (let i = 0; i &lt; nums.length; i++) {
+    const needed = target - nums[i];
+    if (seen.has(needed)) return [seen.get(needed), i];
+    seen.set(nums[i], i);
+  }
+  return [];
+}
+console.log(twoSum([3, 3], 6)); <span class="comment">// [0, 1]</span></code></pre>
+            </details>
+            <p class="reference"><a href="https://leetcode.com/problems/two-sum/">Open on LeetCode</a></p>
+          </details>
+          <details class="problem" id="anagram">
+            <summary>242 · Valid Anagram · Easy</summary>
+            <p><strong>Baseline.</strong> Sort both strings' characters and compare. O(n log n) time and O(n) extra space for the character copies, for equal lengths and a standard comparison sort.</p>
+            <p><strong>Optimize.</strong> Count letters and subtract the second string's counts. For the problem's 26-letter alphabet, this is O(n) time and O(1) extra space.</p>
+            <p class="reference"><a href="https://leetcode.com/problems/valid-anagram/">Open on LeetCode</a></p>
+          </details>
+          <details class="problem" id="palindrome">
+            <summary>125 · Valid Palindrome · Easy</summary>
+            <p><strong>Baseline.</strong> Clean the string, reverse it, and compare. O(n) time and O(n) space.</p>
+            <p><strong>Optimize.</strong> Move two pointers inward, skipping characters outside the problem’s ASCII letter and digit range. Compare individual characters case-insensitively. Still O(n) time, with O(1) extra space.</p>
+            <p class="reference"><a href="https://leetcode.com/problems/valid-palindrome/">Open on LeetCode</a></p>
+          </details>
+          <details class="problem" id="stock">
+            <summary>121 · Best Time to Buy and Sell Stock · Easy</summary>
+            <p><strong>Brute force.</strong> Compare every buy day with every later sell day. O(n²) time, O(1) extra space.</p>
+            <p><strong>Optimize.</strong> Scan once. Keep the cheapest earlier buy and the best profit so far. O(n) time, O(1) extra space.</p>
+            <p class="reference"><a href="https://leetcode.com/problems/best-time-to-buy-and-sell-stock/">Open on LeetCode</a></p>
+          </details>
+          <details class="problem" id="binary-search">
+            <summary>704 · Binary Search · Easy</summary>
+            <p><strong>Baseline.</strong> Scan through the array. O(n) time, O(1) extra space. Use this as a reference when checking your answer.</p>
+            <p><strong>Optimize.</strong> The array is sorted, so each comparison can discard half of the remaining candidates. Iterative binary search meets the required O(log n) time using O(1) extra space.</p>
+            <details class="worked">
+              <summary>Reveal both JavaScript implementations</summary>
+              <h4>Scan from the start</h4>
+              <pre data-example="binary-search"><code>function linearSearch(nums, target) {
+  for (let i = 0; i &lt; nums.length; i++) {
+    if (nums[i] === target) return i;
+  }
+  return -1;
+}</code></pre>
+              <h4>Discard half the remaining range</h4>
+              <pre data-example="binary-search"><code>function search(nums, target) {
+  let left = 0;
+  let right = nums.length - 1;
+  while (left &lt;= right) {
+    const mid = left + Math.floor((right - left) / 2);
+    if (nums[mid] === target) return mid;
+    if (nums[mid] &lt; target) left = mid + 1;
+    else right = mid - 1;
+  }
+  return -1;
+}
+console.log(search([2, 4, 6, 8], 8)); <span class="comment">// 3</span></code></pre>
+            </details>
+            <p class="reference"><a href="https://leetcode.com/problems/binary-search/description/?envType=study-plan-v2&amp;id=binary-search">Open on LeetCode</a></p>
+          </details>
+          <details class="problem" id="parentheses">
+            <summary>20 · Valid Parentheses · Easy</summary>
+            <p><strong>Brute force.</strong> Repeatedly find and remove one adjacent matching pair. Up to O(n²) time and O(n) live extra space for string copies.</p>
+            <p><strong>Optimize.</strong> Push each opener onto a stack. Each closer must match the most recent unmatched opener. O(n) time, O(n) space.</p>
+            <p class="reference"><a href="https://leetcode.com/problems/valid-parentheses/">Open on LeetCode</a></p>
+          </details>
+          <details class="problem" id="substring">
+            <summary>3 · Longest Substring Without Repeating Characters · Medium</summary>
+            <p><strong>Brute force.</strong> Start a fresh scan with a fresh set at each index and stop at the first duplicate. Expected O(n²) time as an upper bound, and O(min(n, k)) extra space for an alphabet of size k.</p>
+            <p><strong>Optimize.</strong> Keep a sliding window with no repeated character. Move its left edge only as needed when extending the right edge. Expected O(n) time and O(min(n, k)) extra space.</p>
+            <p class="reference"><a href="https://leetcode.com/problems/longest-substring-without-repeating-characters/">Open on LeetCode</a></p>
+          </details>
+          <details class="problem" id="product">
+            <summary>238 · Product of Array Except Self · Medium</summary>
+            <p><strong>Brute force.</strong> For each output position, multiply every other value. O(n²) time with O(1) working memory beyond the output array.</p>
+            <p><strong>Optimize.</strong> Put each left product in the output, then multiply by the running right product on a backward pass. O(n) time and O(1) extra space excluding the output. This uses no division and handles zeros.</p>
+            <p class="reference"><a href="https://leetcode.com/problems/product-of-array-except-self/">Open on LeetCode</a></p>
+          </details>
+          <details class="problem" id="intervals">
+            <summary>56 · Merge Intervals · Medium</summary>
+            <p><strong>Brute force.</strong> Search for any overlapping pair and merge. Start the pair search again after each merge. A naive rescan can take up to O(n³) time.</p>
+            <p><strong>Optimize.</strong> Sort by starting point, then merge in one pass. O(n log n) time with a standard comparison sort. A sorted copy takes O(n) extra space.</p>
+            <p class="reference"><a href="https://leetcode.com/problems/merge-intervals/">Open on LeetCode</a></p>
+          </details>
+          <details class="problem" id="islands">
+            <summary>200 · Number of Islands · Medium</summary>
+            <p><strong>Baseline.</strong> Recursive DFS marks each visited cell and counts each new island once. O(rows × columns) time, with a call stack that can grow as large as the grid.</p>
+            <p><strong>Improve for JavaScript.</strong> Keep an explicit stack or queue to avoid recursion depth limits. The asymptotic time stays the same. If using a queue, move a head index instead of calling <code>shift()</code> repeatedly.</p>
+            <p class="reference"><a href="https://leetcode.com/problems/number-of-islands/">Open on LeetCode</a></p>
+          </details>
+          <details class="problem" id="stairs">
+            <summary>70 · Climbing Stairs · Easy</summary>
+            <p><strong>Brute force.</strong> Recurse on both available step sizes. The same subproblems recur many times. Exponential time and O(n) stack space.</p>
+            <p><strong>Optimize.</strong> Memoize the answer for each step to get O(n) time and O(n) space. A bottom-up loop needs only the last two results, reducing working space to O(1).</p>
+            <p class="reference"><a href="https://leetcode.com/problems/climbing-stairs/">Open on LeetCode</a></p>
+          </details>
+        </div>
+        <p class="reference"><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide">MDN JavaScript Guide</a></p>
+      </section>
+    </main>
+  </div>
+  <footer class="footer"><div class="wrap"><a href="#top">Back to top</a></div></footer>
+  <script>
+    const chapters = [...document.querySelectorAll(".chapter")];
+    const searchForm = document.querySelector("#topic-search");
+    const queryInput = document.querySelector("#search");
+    const searchStatus = document.querySelector("#search-status");
+    const chapterLinks = [...document.querySelectorAll(".contents a")];
+    const storageKey = "javascript-study-guide-progress-v1";
+
+    function matches(element, words) {
+      const text = element.textContent.toLowerCase();
+      return words.every(word => text.includes(word));
+    }
+
+    function filterChapters() {
+      const words = queryInput.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+      let visibleChapters = 0;
+
+      chapters.forEach((chapter, index) => {
+        const sections = [...chapter.querySelectorAll(".term, .problem")];
+        const titleMatches = matches(chapter.querySelector("h2"), words);
+        const contextMatches = [...chapter.querySelectorAll(".intro, .practice, pre:not(.problem pre)")].some(element =>
+          matches(element, words)
+        );
+        const groups = [...chapter.querySelectorAll(".topic-group")];
+        const groupMatches = new Map(groups.map(group => [
+          group,
+          [...group.querySelectorAll("h3, .practice")].some(element => matches(element, words))
+        ]));
+
+        for (const section of sections) {
+          const group = section.closest(".topic-group");
+          section.hidden = !titleMatches && !groupMatches.get(group) && !matches(section, words);
+        }
+        for (const group of groups) {
+          group.hidden = !titleMatches && !groupMatches.get(group) && !group.querySelector(".term:not([hidden])");
+        }
+        chapter.hidden = !titleMatches && !contextMatches && sections.every(section => section.hidden);
+        chapterLinks[index].closest("li").hidden = chapter.hidden;
+        if (!chapter.hidden) visibleChapters++;
+      });
+
+      const result = visibleChapters === 1 ? "1 chapter found." : visibleChapters + " chapters found.";
+      searchStatus.textContent = words.length ? result : "";
+    }
+
+    searchForm.addEventListener("submit", event => event.preventDefault());
+    searchForm.addEventListener("reset", () => queueMicrotask(filterChapters));
+    queryInput.addEventListener("input", filterChapters);
+    searchForm.hidden = false;
+    filterChapters();
+
+    function openLinkedExercise() {
+      const target = document.getElementById(window.location.hash.slice(1));
+      if (target?.matches("details")) target.open = true;
+    }
+
+    document.addEventListener("click", event => {
+      const link = event.target.closest('a[href^="#"]');
+      if (!link) return;
+      const target = document.getElementById(link.hash.slice(1));
+      if (!target?.closest(".chapter")) return;
+      if (target.closest("[hidden]")) {
+        queryInput.value = "";
+        filterChapters();
+      }
+      if (target.matches("details")) target.open = true;
+    });
+
+    window.addEventListener("hashchange", openLinkedExercise);
+    openLinkedExercise();
+
+    let savedChapters = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
+      if (Array.isArray(saved)) savedChapters = saved;
+    } catch {
+      // The checkboxes can still be used when browser storage is unavailable.
+    }
+
+    const progressBar = document.querySelector("#progress-bar");
+    const progressLabel = document.querySelector("#progress-label");
+    const completionControls = chapters.map(chapter => {
+      const label = chapter.querySelector(".done");
+      const control = label.querySelector("input");
+      const heading = chapter.querySelector("h2").lastChild.textContent;
+      control.checked = savedChapters.includes(chapter.id);
+      control.setAttribute("aria-label", "Mark complete: " + heading);
+      label.hidden = false;
+      return control;
+    });
+
+    function updateProgress() {
+      const completed = chapters.filter((chapter, index) => completionControls[index].checked).map(chapter => chapter.id);
+      progressBar.value = completed.length;
+      progressLabel.textContent = completed.length + " of " + chapters.length + " chapters done";
+      return completed;
+    }
+
+    for (const control of completionControls) {
+      control.addEventListener("change", () => {
+        const completed = updateProgress();
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(completed));
+        } catch {
+          // In-memory progress remains visible for the current visit.
+        }
+      });
+    }
+    progressBar.max = chapters.length;
+    updateProgress();
+    document.querySelector("#progress-panel").hidden = false;
+
+    const bookingDemo = document.querySelector("#booking-demo");
+    const minutesInput = document.querySelector("#minutes");
+    const bookingTotal = document.querySelector("#booking-total");
+
+    function getBookingCost(booking) {
+      const hours = booking.minutes / 60;
+      return booking.hourlyRate * hours;
+    }
+
+    bookingDemo.addEventListener("submit", event => {
+      event.preventDefault();
+      const cost = getBookingCost({ hourlyRate: 600, minutes: minutesInput.valueAsNumber });
+      bookingTotal.value = "₹" + cost.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+    });
+    bookingDemo.hidden = false;
+  </script>
+</body>
+</html>

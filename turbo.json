@@ -1,0 +1,15 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": ["tsconfig.platform.json"],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"]
+    },
+    "@memeify/web#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/site/**", "$TURBO_ROOT$/vite.site.config.ts", "$TURBO_ROOT$/tsconfig.json"],
+      "outputs": ["dist/**"]
+    }
+  }
+}

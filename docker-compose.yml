@@ -1,0 +1,87 @@
+x-platform: &platform
+  image: memeify-platform:local
+  build:
+    context: .
+    dockerfile: infrastructure/docker/Dockerfile
+  init: true
+
+services:
+  postgres:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: memeify
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${MEMEIFY_POSTGRES_ADMIN_PASSWORD:-memeify_local_postgres_admin}
+      MEMEIFY_DB_PASSWORD: ${MEMEIFY_DB_PASSWORD:-memeify_local_db}
+    ports:
+      - "127.0.0.1:${MEMEIFY_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infrastructure/docker/init-postgres.sh:/docker-entrypoint-initdb.d/01-memeify.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "memeify"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *platform
+    environment:
+      DATABASE_URL: ${MEMEIFY_COMPOSE_DATABASE_URL:-postgresql://memeify:memeify_local_db@postgres:5432/memeify}
+    command: ["node", "packages/database/dist/migrate.js"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *platform
+    environment:
+      DATABASE_URL: ${MEMEIFY_COMPOSE_DATABASE_URL:-postgresql://memeify:memeify_local_db@postgres:5432/memeify}
+      HOST: 0.0.0.0
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      MEMEIFY_ADMIN_PASSWORD: ${MEMEIFY_ADMIN_PASSWORD:-}
+      MEMEIFY_TRUST_PROXY: '1'
+      MEMEIFY_SECURE_COOKIES: ${MEMEIFY_SECURE_COOKIES:-0}
+      MEMEIFY_PROCESS_MEDIA: '1'
+      KLIPY_APP_KEY: ${KLIPY_APP_KEY:-}
+      BREVO_SMTP_LOGIN: ${BREVO_SMTP_LOGIN:-}
+      BREVO_SMTP_KEY: ${BREVO_SMTP_KEY:-}
+      MEMEIFY_MAIL_FROM: ${MEMEIFY_MAIL_FROM:-}
+    command: ["node", "apps/api/dist/server.js"]
+    volumes:
+      - site-data:/workspace/.memeify-data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health/ready').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
+      interval: 5s
+      timeout: 5s
+      retries: 8
+
+  worker:
+    <<: *platform
+    environment:
+      DATABASE_URL: ${MEMEIFY_COMPOSE_DATABASE_URL:-postgresql://memeify:memeify_local_db@postgres:5432/memeify}
+    command: ["node", "apps/api/dist/media-worker.js"]
+    stop_grace_period: 2m
+    volumes:
+      - site-data:/workspace/.memeify-data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  nginx:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:${MEMEIFY_HTTP_PORT:-8080}:8080"
+    volumes:
+      - ./infrastructure/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  site-data:
