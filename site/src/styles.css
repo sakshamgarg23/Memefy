@@ -286,7 +286,7 @@ a { color: inherit; text-decoration: none; }
 .action-button { display: inline-flex; align-items: center; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
 .action-button:hover:not(:disabled) { background: var(--soft-hover); }
 .save-action[aria-pressed="true"] { background: var(--lime); color: var(--lime-ink); }
-.moxie-action[aria-pressed="true"] svg, .comment-like[aria-pressed="true"] svg { color: var(--link); fill: currentColor; }
+.moxie-action[aria-pressed="true"] svg { color: var(--link); fill: currentColor; }
 .action-button { justify-content: center; gap: 6px; min-width: 44px; padding: 0 11px; font-size: 13px; font-weight: 720; text-decoration: none; }
 .save-action[aria-pressed="true"] svg { fill: currentColor; }
 
@@ -332,9 +332,6 @@ a { color: inherit; text-decoration: none; }
 .modal-header h2 { margin: 0; font-size: clamp(25px, 4.2vw, 34px); line-height: 1.08; letter-spacing: -.052em; overflow-wrap: anywhere; }
 .comment-parent, .reply-context { color: var(--muted); font-size: 14px; }
 .reply-context { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.comment-reply-action { margin-top: 6px; min-height: 32px; font-size: 14px; }
-.comment-reply-action button { min-height: 32px; }
-.comment-like { display: inline-flex; align-items: center; gap: 5px; }
 .author-link { color: var(--link); font-weight: 750; }
 .profile-avatar {
   position: relative;

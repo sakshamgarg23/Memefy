@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react';
-import { ArrowLeft, Bookmark, Download, Ellipsis, Flag, Heart, MessageCircle, Play, Share2, UserRound, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowLeft, Bookmark, Download, Ellipsis, Flag, Heart, MessageCircle, Play, Reply, Share2, UserRound, Volume2, VolumeX, X } from 'lucide-react';
 import { ApiError, type Account, type Comment, type Community, type Post, type Vote, postPath, request, send, timeAgo } from './community';
 import { AuthorName } from './Profile';
 import { ProfileAvatar } from './ProfileAvatar';
@@ -482,11 +482,16 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
                   </figure>}
                   {comment.gifSlug && !gif && <p className="muted">GIF preview unavailable</p>}
                   <div className="comment-reply-action">
-                    <button type="button" className="text-button" aria-label={`Reply to ${comment.author}`} disabled={sending}
-                      onClick={() => { setReplyTo(comment); commentInput.current?.focus(); }}>Reply</button>
-                    {platform && <button type="button" className="text-button comment-like" aria-label={liked ? 'Unlike comment' : 'Like comment'}
+                    <button type="button" className="comment-action" aria-label={`Reply to ${comment.author}`} disabled={sending}
+                      onClick={() => { setReplyTo(comment); commentInput.current?.focus(); }}>
+                      <Reply size={16} aria-hidden="true" /> Reply
+                    </button>
+                    {platform && <button type="button" className="comment-action comment-like"
+                      aria-label={`${liked ? 'Unlike comment' : 'Like comment'} (${count} ${count === 1 ? 'like' : 'likes'})`}
                       aria-pressed={liked} onClick={() => likeComment(likePath, baseline)}>
-                      <Heart size={15} aria-hidden="true" /> {count}</button>}
+                      <Heart size={16} aria-hidden="true" />
+                      <span>{count.toLocaleString()}</span>
+                    </button>}
                   </div>
                 </div>
               </li>;

@@ -122,9 +122,40 @@
 .comment-list li:first-child { border-top: 0; padding-top: 2px; }
 .comment-list .post-avatar { --post-avatar-size: 34px; }
 .comment-content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.comment-byline, .comment-reply-action { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.comment-byline { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
 .comment-byline time { color: var(--muted); font-size: 13px; }
 .comment-content p { margin: 4px 0 0; white-space: pre-wrap; }
+.comment-reply-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 2px;
+}
+.comment-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 680;
+}
+.comment-action svg { flex: none; }
+.comment-like span { font-variant-numeric: tabular-nums; }
+.comment-like[aria-pressed="true"] { color: var(--link); }
+.comment-like[aria-pressed="true"] svg { fill: currentColor; }
+
+@media (hover: hover) {
+  .comment-action:hover:not(:disabled) { color: var(--ink); }
+  .comment-like[aria-pressed="true"]:hover { color: var(--link); }
+}
+
 .comment-list .comment-reply { margin-inline-start: 15px; padding-inline-start: 10px; border-inline-start: 2px solid var(--line); }
 
 @media (max-width: 630px) {
