@@ -208,7 +208,8 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     const viewer = await auth.session(request);
     await store.find(id, viewer?.id ?? null);
     const before = parse(z.object({ before: z.coerce.number().int().positive().default(Number.MAX_SAFE_INTEGER) }), request.query).before;
-    const { rows } = await pool.query(`select c.id,coalesce(a.handle,c.author) as author,c.author_account as "authorId",c.body,
+    const { rows } = await pool.query(`select c.id,coalesce(a.handle,c.author) as author,c.author_account as "authorId",
+      a.avatar_id::text as "authorAvatarId",c.body,
       c.gif_slug as "gifSlug",c.parent_id as "parentId",coalesce(pa.handle,p.author) as "parentAuthor",c.created_at::float8 as "createdAt",
       (select count(*)::int from comment_likes l where l.comment=c.id) as likes,
       exists(select 1 from comment_likes l where l.comment=c.id and l.account=$3) as liked

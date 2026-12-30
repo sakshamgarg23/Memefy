@@ -12,6 +12,7 @@ export interface Post {
   community: string;
   author: string;
   authorId?: string | null;
+  authorAvatarId?: string | null;
   body: string;
   kind: 'image' | 'video';
   media: string;
@@ -37,6 +38,7 @@ export interface Comment {
   id: string;
   author: string;
   authorId?: string | null;
+  authorAvatarId?: string | null;
   body: string;
   createdAt: number;
   gifSlug?: string | null;

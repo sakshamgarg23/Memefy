@@ -355,6 +355,13 @@ export function App() {
     openPostPage(post, event.currentTarget.href);
   }
 
+  function backToFeed(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (history.state?.fromFeed) history.back();
+    else showFeed();
+  }
+
   function openPostPage(post: Post, path = postPath(post.id), replaceComposer = false) {
     document.querySelectorAll('video').forEach((video) => video.pause());
     if (replaceComposer) history.replaceState({ fromFeed: Boolean(history.state?.fromComposerEntry) }, '', path);
@@ -553,7 +560,7 @@ export function App() {
   return (
     <>
       <div hidden={composing}>
-      {(!mobile || !profileId) && <header className="site-header">
+      {(!mobile || (!profileId && !openId)) && <header className="site-header">
         <div className="header-inner">
           <button type="button" className="brand" aria-label="Memeify home" onClick={() => changeView('home')}>
             <BrandLogo />
@@ -624,17 +631,14 @@ export function App() {
 
         {view === 'leaderboard' && !openId && !profileId ? <Leaderboard key={account?.id ?? 'guest'} account={account}
           onAccount={() => { if (account) showProfile(account, true); }} onCreate={createPost} /> : profileId ? <ProfilePage key={profileId} id={profileId}
-            refreshToken={reload} account={account} onAccount={updateAccount} onSignOut={signOut} /> : openId ? <main className="feed" id="feed">
-          <a className="button back-to-feed" href="/" onClick={(event) => {
-            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            if (history.state?.fromFeed) history.back();
-            else showFeed();
-          }}><ArrowLeft size={17} aria-hidden="true" /> Back to feed</a>
+            refreshToken={reload} account={account} onAccount={updateAccount} onSignOut={signOut} /> : openId ? <main className="feed post-view" id="feed">
+          {(linkError || !openPost || !openCommunity) && <a className="button back-to-feed" href="/" onClick={backToFeed}>
+            <ArrowLeft size={17} aria-hidden="true" /> Back to feed
+          </a>}
           {linkError ? <p className="empty" role="alert">{linkError}</p> : openPost && openCommunity
             ? <PostPage key={openPost.id} post={openPost} community={openCommunity} actions={actions(openPost)} accountId={account?.id} refreshToken={reload}
               onUpdated={(post) => updatePostFields(post.id, { commentCount: post.commentCount })}
-              platform={platform} onParticipate={canParticipate} reactions={reactions} />
+              platform={platform} onBack={backToFeed} onParticipate={canParticipate} reactions={reactions} />
             : <p className="empty" role="status">Loading post…</p>}
         </main> : <main className="feed" id="feed">
           {mobile && <div className="mobile-feed-tabs" role="group" aria-label="Feed views">

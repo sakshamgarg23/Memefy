@@ -44,7 +44,8 @@ const trendingRank = (reference: string) => `floor((greatest(p.score,0)::float8 
   power(2 + greatest(0, (${reference}::float8-p.created_at)/3600000), 1.3))`;
 const trendingCondition = (reference: string, earliest: string) => `p.trending_excluded_at is null and
   p.created_at between ${earliest} and ${reference} and (p.score > 0 or p.comment_count > 0)`;
-const projection = `p.id,p.title,p.community,coalesce(a.handle,p.author) as author,p.author_account as "authorId",p.body,p.kind,p.media,p.poster,p.alt,p.tags,p.score,
+const projection = `p.id,p.title,p.community,coalesce(a.handle,p.author) as author,p.author_account as "authorId",a.avatar_id::text as "authorAvatarId",
+  p.body,p.kind,p.media,p.poster,p.alt,p.tags,p.score,
   p.created_at::float8 as "createdAt",p.comment_count as "commentCount",coalesce(v.value,0) as vote,
   (b.account is not null) as saved`;
 const joins = `left join votes v on v.post=p.id and v.visitor=$1
@@ -185,17 +186,18 @@ export function posts(pool: Pool) {
 
   async function comment(post: string, viewer: string, author: string, body: string, gifSlug: string | null, parentId: string | null) {
     const comment = { id: randomUUID(), author, authorId: viewer, body, createdAt: Date.now(), gifSlug, parentId, likes: 0, liked: false };
-    const { rows: [inserted] } = await pool.query<{ parentAuthor: string | null }>(`
+    const { rows: [inserted] } = await pool.query<{ parentAuthor: string | null; authorAvatarId: string | null }>(`
       with parent as (select coalesce(a.handle,c.author) as author from comments c left join accounts a on a.id=c.author_account
         where c.id=$7 and c.post=$1),
       updated as (update posts set comment_count=comment_count+1 where id=$1 and hidden_at is null and published
         and ($7::uuid is null or exists (select 1 from parent)) returning id),
       inserted as (insert into comments(id,post,author,body,created_at,gif_slug,parent_id,author_account)
-        select $2,id,$3,$4,$5,$6,$7,$8 from updated returning id)
-      select (select author from parent) as "parentAuthor" from inserted`,
+        select $2,id,$3,$4,$5,$6,$7,$8 from updated returning author_account)
+      select (select author from parent) as "parentAuthor",a.avatar_id::text as "authorAvatarId"
+      from inserted left join accounts a on a.id=inserted.author_account`,
     [post, comment.id, author, body, comment.createdAt, gifSlug, parentId, viewer]);
     if (!inserted) throw new HttpError(404, parentId ? 'This reply target is unavailable.' : 'This post is unavailable.');
-    return { comment: { ...comment, parentAuthor: inserted.parentAuthor }, post: await find(post, viewer) };
+    return { comment: { ...comment, ...inserted }, post: await find(post, viewer) };
   }
 
   return { find, feed, clips, moderationList, moderate, engage, comment };

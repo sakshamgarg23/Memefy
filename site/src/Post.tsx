@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react';
-import { Bookmark, Download, Heart, MessageCircle, Play, Share2, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Bookmark, Download, Ellipsis, Flag, Heart, MessageCircle, Play, Share2, UserRound, Volume2, VolumeX, X } from 'lucide-react';
 import { ApiError, type Account, type Comment, type Community, type Post, type Vote, postPath, request, send, timeAgo } from './community';
 import { AuthorName } from './Profile';
+import { ProfileAvatar } from './ProfileAvatar';
 import { GifPicker } from './GifPicker';
 import { klipyCustomerId, klipyGifs, klipySlugKey, registerKlipyShare, type KlipyGif } from './klipy';
 import type { OptimisticReactions } from './useOptimisticReactions';
 import { playPostVideoInView } from './postVideoPlayback';
+import './post-detail.css';
 
 export function CommunityIcon({ id, name }: { id: string; name: string }) {
   return <span aria-hidden="true" className={`community-icon tone-${id}`}>{name[0]}</span>;
@@ -101,23 +103,19 @@ function PostToolbar({ post, actions, onOpen }: {
   post: Post; actions: PostActions; onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   return (
-    <div className="post-actions">
+    <div className={onOpen ? 'post-actions' : 'post-actions post-detail-actions'}>
       <div className="post-actions-group">
         <button className="action-button moxie-action" type="button"
           aria-label={`${actions.vote === 1 ? 'Remove your Moxie' : 'Give a Moxie'} (${actions.score} total)`}
           aria-pressed={actions.vote === 1} onClick={actions.onVote}>
-          <Heart size={19} aria-hidden="true" /> <span>{actions.score} Moxies</span>
+          <Heart size={19} aria-hidden="true" /> <span className="post-action-count">{onOpen ? `${actions.score} Moxies` : actions.score.toLocaleString()}</span>
         </button>
         <a className="action-button" href={onOpen ? `${postPath(post.id)}#comments` : '#comments'}
           aria-label={`Comments on ${post.title} (${post.commentCount} total)`} onClick={onOpen}>
-          <MessageCircle size={19} aria-hidden="true" /> <span>{post.commentCount} Comments</span>
+          <MessageCircle size={19} aria-hidden="true" /> <span className="post-action-count">{onOpen ? `${post.commentCount} Comments` : post.commentCount.toLocaleString()}</span>
         </a>
       </div>
       <div className="post-actions-group">
-        {!onOpen && (
-          <a className="action-button" href={post.media.startsWith('/api/media/r2/') ? post.media + '?download=1' : post.media}
-            download aria-label="Download meme"><Download size={19} aria-hidden="true" /><span>Download</span></a>
-        )}
         <button className="action-button" type="button" aria-label="Share post" onClick={() => actions.onShare(post)}>
           <Share2 size={19} aria-hidden="true" /> <span>Share</span>
         </button>
@@ -180,12 +178,22 @@ function orderComments(comments: Comment[]) {
 
 type Participate = (resume?: (account: Account) => void, expired?: boolean) => boolean;
 
-function PostReport({ postId, onParticipate }: { postId: string; onParticipate: Participate }) {
+function PostAvatar({ id }: { id?: string | null }) {
+  return <span className="post-avatar" aria-hidden="true">
+    {id ? <ProfileAvatar id={id} /> : <UserRound size={17} />}
+  </span>;
+}
+
+function PostReport({ postId, onParticipate, onClose }: { postId: string; onParticipate: Participate; onClose: () => void }) {
   const reasonId = useId();
+  const titleId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [category, setCategory] = useState('');
   const [sending, setSending] = useState(false);
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => { heading.current?.focus(); }, []);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -212,8 +220,13 @@ function PostReport({ postId, onParticipate }: { postId: string; onParticipate: 
   }
 
   return (
-    <details className="post-report">
-      <summary>Report post</summary>
+    <section className="post-report" aria-labelledby={titleId}>
+      <div className="post-report-heading">
+        <h2 id={titleId} ref={heading} tabIndex={-1}>Report post</h2>
+        <button className="icon-button" type="button" aria-label="Close report" onClick={onClose}>
+          <X size={17} aria-hidden="true" />
+        </button>
+      </div>
       {confirmation ? <p role="status">{confirmation}</p> : (
         <form className="comment-form" onSubmit={submit}>
           <div>
@@ -229,15 +242,16 @@ function PostReport({ postId, onParticipate }: { postId: string; onParticipate: 
           {error && <p className="form-error" role="alert">{error}</p>}
         </form>
       )}
-    </details>
+    </section>
   );
 }
 
-export function PostPage({ post, community, actions, accountId, onUpdated, platform, onParticipate, refreshToken, reactions }: {
+export function PostPage({ post, community, actions, accountId, onBack, onUpdated, platform, onParticipate, refreshToken, reactions }: {
   post: Post;
   community: Community;
   actions: PostActions;
   accountId?: string;
+  onBack: (event: MouseEvent<HTMLAnchorElement>) => void;
   onUpdated: (post: Post) => void;
   platform: boolean;
   onParticipate: Participate;
@@ -248,6 +262,9 @@ export function PostPage({ post, community, actions, accountId, onUpdated, platf
   const [commentsReadRevision, setCommentsReadRevision] = useState(0);
   const [draft, setDraft] = useState('');
   const [replyTo, setReplyTo] = useState<Comment | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const options = useRef<HTMLDetailsElement>(null);
+  const optionsButton = useRef<HTMLElement>(null);
   const commentInput = useRef<HTMLTextAreaElement>(null);
   const commentRevision = useRef(0);
   const [gifPickerOpen, setGifPickerOpen] = useState(false);
@@ -359,33 +376,68 @@ export function PostPage({ post, community, actions, accountId, onUpdated, platf
     else onParticipate(next => enqueue(next.id, desired));
   }
 
+  function closeOptions() {
+    if (options.current) options.current.open = false;
+  }
+
   return (
-    <article className="post post-page">
-      <p className="thread-meta">{community.name} · <AuthorName id={post.authorId} name={post.author} /> · {timeAgo(post.createdAt)}</p>
+    <article className="post-page">
+      <header className="post-view-toolbar">
+        <a className="post-view-back" href="/" onClick={onBack} aria-label="Back to feed">
+          <ArrowLeft size={19} aria-hidden="true" /> Feed
+        </a>
+        <img className="post-view-brand" src="/memeify-cat.webp" width={32} height={32} alt="" />
+        <details className="post-options" ref={options}
+          onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) closeOptions(); }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || !event.currentTarget.open) return;
+            event.preventDefault();
+            closeOptions();
+            optionsButton.current?.focus();
+          }}>
+          <summary ref={optionsButton} aria-label="Post options"><Ellipsis size={22} aria-hidden="true" /></summary>
+          <div className="post-options-list">
+            <a href={post.media.startsWith('/api/media/r2/') ? post.media + '?download=1' : post.media} download
+              onClick={() => { closeOptions(); optionsButton.current?.focus(); }}>
+              <Download size={17} aria-hidden="true" /> Download meme
+            </a>
+            {platform && <button type="button" onClick={() => { closeOptions(); setReportOpen(true); }}>
+              <Flag size={17} aria-hidden="true" /> Report post
+            </button>}
+          </div>
+        </details>
+      </header>
+      <div className="post-view-author">
+        <PostAvatar id={post.authorAvatarId} />
+        <div>
+          <strong><AuthorName id={post.authorId} name={post.authorId ? `@${post.author}` : post.author} /></strong>
+          <p>{community.name} · {timeAgo(post.createdAt)}</p>
+        </div>
+      </div>
       <h1 className="post-page-title">{post.title}</h1>
       {post.body && <p className="post-caption">{post.body}</p>}
       <PostMedia post={post} detail />
       <PostToolbar post={post} actions={actions} />
-      {platform && <PostReport postId={post.id} onParticipate={onParticipate} />}
+      {platform && reportOpen && <PostReport postId={post.id} onParticipate={onParticipate}
+        onClose={() => { setReportOpen(false); optionsButton.current?.focus(); }} />}
       <section id="comments" className="discussion" aria-labelledby="comments-title">
-        <h3 id="comments-title">Comments <span>{post.commentCount}</span></h3>
+        <h2 id="comments-title">Comments</h2>
         <form className="comment-form" onSubmit={submit}>
           {replyTo && <div className="reply-context">
             <span>Replying to <strong>{replyTo.author}</strong></span>
             <button type="button" className="text-button" onClick={() => setReplyTo(null)}>Cancel reply</button>
           </div>}
-          <label>{replyTo ? 'Reply' : 'Comment'}<textarea ref={commentInput} value={draft} maxLength={700} required={!selectedGif}
-            placeholder={replyTo ? 'Write a reply…' : 'Add a comment…'} onChange={(event) => setDraft(event.target.value)} /></label>
-          <div className="comment-form-actions">
-            <button className="button" type="button" aria-expanded={gifPickerOpen}
+          <div className="comment-entry">
+            <textarea ref={commentInput} value={draft} maxLength={700} rows={1} required={!selectedGif}
+              aria-label={replyTo ? 'Reply' : 'Comment'} placeholder={replyTo ? 'Write a reply…' : 'Add a comment…'}
+              onChange={(event) => setDraft(event.target.value)} />
+            <button className="button comment-gif-toggle" type="button" aria-expanded={gifPickerOpen}
+              aria-label={gifPickerOpen ? 'Close GIF picker' : 'Add GIF'}
               onClick={() => {
                 if (gifPickerOpen) { setGifPickerOpen(false); return; }
                 if (appKey === null) { setAppKey(undefined); setGifConfigAttempt((attempt) => attempt + 1); }
                 setGifPickerOpen(true);
-              }}>{gifPickerOpen ? 'Close GIF picker' : 'Add GIF'}</button>
-            <button className="button button-accent" type="submit" disabled={(!draft.trim() && !selectedGif) || sending || comments === null}>
-              {sending ? 'Posting…' : replyTo ? 'Post reply' : 'Post comment'}
-            </button>
+              }}>GIF</button>
           </div>
           {gifPickerOpen && appKey === undefined && <p className="muted" role="status">Connecting to GIF search…</p>}
           {gifPickerOpen && appKey === null && <p className="form-error" role="alert">GIF search is unavailable right now.</p>}
@@ -397,6 +449,9 @@ export function PostPage({ post, community, actions, accountId, onUpdated, platf
             <img src={selectedGif.gif.preview} alt={selectedGif.gif.title} />
             <button type="button" className="button" onClick={() => setSelectedGif(null)}>Remove GIF</button>
           </div>}
+          {(draft.trim() || selectedGif) && <button className="button button-accent comment-submit" type="submit" disabled={sending || comments === null}>
+            {sending ? 'Posting…' : replyTo ? 'Post reply' : 'Post comment'}
+          </button>}
           {error && <p className="form-error" role="alert">{error}</p>}
         </form>
         {loadingError && <p role="alert">{loadingError} <button type="button" className="text-button" onClick={() => { setLoadingError(''); setReload((old) => old + 1); }}>Retry</button></p>}
@@ -413,20 +468,26 @@ export function PostPage({ post, community, actions, accountId, onUpdated, platf
               const liked = reactions.optimistic(likePath, baseline);
               const count = (confirmed?.count ?? comment.likes ?? 0) + Number(liked) - Number(baseline);
               return <li key={comment.id} id={`comment-${comment.id}`} className={comment.parentId ? 'comment-reply' : undefined}>
-                <div><strong><AuthorName id={comment.authorId} name={comment.author} /></strong><span>{timeAgo(comment.createdAt)}</span></div>
-                {comment.parentAuthor && <p className="comment-parent">In reply to {comment.parentAuthor}</p>}
-                {comment.body && <p>{comment.body}</p>}
-                {gif && <figure className="comment-gif">
-                  <img src={gif.image} alt={gif.title} loading="lazy" />
-                  <figcaption>Powered by KLIPY</figcaption>
-                </figure>}
-                {comment.gifSlug && !gif && <p className="muted">GIF preview unavailable</p>}
-                <div className="comment-reply-action">
-                  <button type="button" className="text-button" aria-label={`Reply to ${comment.author}`} disabled={sending}
-                    onClick={() => { setReplyTo(comment); commentInput.current?.focus(); }}>Reply</button>
-                  {platform && <button type="button" className="text-button comment-like" aria-label={liked ? 'Unlike comment' : 'Like comment'}
-                    aria-pressed={liked} onClick={() => likeComment(likePath, baseline)}>
-                    <Heart size={15} aria-hidden="true" /> {count}</button>}
+                <PostAvatar id={comment.authorAvatarId} />
+                <div className="comment-content">
+                  <div className="comment-byline">
+                    <strong><AuthorName id={comment.authorId} name={comment.authorId ? `@${comment.author}` : comment.author} /></strong>
+                    <time dateTime={new Date(comment.createdAt).toISOString()}>{timeAgo(comment.createdAt)}</time>
+                  </div>
+                  {comment.parentAuthor && <p className="comment-parent">In reply to {comment.parentAuthor}</p>}
+                  {comment.body && <p>{comment.body}</p>}
+                  {gif && <figure className="comment-gif">
+                    <img src={gif.image} alt={gif.title} loading="lazy" />
+                    <figcaption>Powered by KLIPY</figcaption>
+                  </figure>}
+                  {comment.gifSlug && !gif && <p className="muted">GIF preview unavailable</p>}
+                  <div className="comment-reply-action">
+                    <button type="button" className="text-button" aria-label={`Reply to ${comment.author}`} disabled={sending}
+                      onClick={() => { setReplyTo(comment); commentInput.current?.focus(); }}>Reply</button>
+                    {platform && <button type="button" className="text-button comment-like" aria-label={liked ? 'Unlike comment' : 'Like comment'}
+                      aria-pressed={liked} onClick={() => likeComment(likePath, baseline)}>
+                      <Heart size={15} aria-hidden="true" /> {count}</button>}
+                  </div>
                 </div>
               </li>;
             })}

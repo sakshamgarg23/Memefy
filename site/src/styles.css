@@ -330,20 +330,6 @@ a { color: inherit; text-decoration: none; }
 .modal-content { padding: clamp(13px, 3vw, 22px); }
 .modal-header { display: flex; align-items: start; justify-content: space-between; gap: 13px; }
 .modal-header h2 { margin: 0; font-size: clamp(25px, 4.2vw, 34px); line-height: 1.08; letter-spacing: -.052em; overflow-wrap: anywhere; }
-.thread-meta { margin: 3px 0 14px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
-.post-report { margin-top: 12px; color: var(--muted); font-size: 14px; }
-.post-report summary { width: fit-content; cursor: pointer; }
-.post-report form { margin-top: 8px; max-width: 340px; }
-.post-report p { margin: 8px 0 0; }
-.discussion { margin-top: 18px; padding-top: 15px; border-top: 1px solid var(--line); scroll-margin-top: 88px; }
-.discussion h3 { margin: 0; font-size: 22px; letter-spacing: -.035em; }
-.discussion h3 span { margin-left: 3px; font-size: 15px; color: var(--muted); }
-.comment-list { display: grid; gap: 0; margin: 9px 0 15px; padding: 0; list-style: none; }
-.comment-list li { padding: 10px 2px; border-bottom: 1px solid var(--line); }
-.comment-list div { display: flex; flex-wrap: wrap; gap: 8px; }
-.comment-list span { color: var(--muted); font-size: 13px; }
-.comment-list p { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.comment-list .comment-reply { margin-inline-start: 18px; padding-inline-start: 12px; border-inline-start: 2px solid var(--line); }
 .comment-parent, .reply-context { color: var(--muted); font-size: 14px; }
 .reply-context { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .comment-reply-action { margin-top: 6px; min-height: 32px; font-size: 14px; }
@@ -415,8 +401,6 @@ a { color: inherit; text-decoration: none; }
 .comment-gif img { max-width: min(100%, 260px); max-height: 220px; border-radius: 7px; }
 .comment-gif figcaption { margin-top: 3px; color: var(--muted); font-size: 12px; }
 .comment-form, .composer-form { display: grid; gap: 12px; }
-.discussion > .comment-form { margin-top: 12px; }
-.comment-form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .composer-form { margin-top: 15px; }
 .comment-form label, .composer-form label { display: block; font-weight: 740; font-size: 14px; }
 .comment-form input, .comment-form select, .comment-form textarea, .composer-form input, .composer-form select, .composer-form textarea {
@@ -506,7 +490,6 @@ a { color: inherit; text-decoration: none; }
     border-radius: 3px;
   }
   .mobile-browse { margin-inline-start: auto; color: var(--muted); }
-  .discussion { scroll-margin-top: 12px; }
   .feed-intro { min-height: 106px; padding: 15px 13px; }
   .feed-intro p { font-size: 14px; margin-top: 7px; }
   .feed-controls { margin-block: 8px; }

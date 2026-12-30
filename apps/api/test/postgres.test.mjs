@@ -290,6 +290,7 @@ test('anonymous accounts reserve names atomically and retain public activity aft
   assert.equal(commentResponse.statusCode, 200, commentResponse.body);
   const { comment } = commentResponse.json();
   assert.equal(comment.authorId, first.id);
+  assert.match(comment.authorAvatarId, /^[1-9]\d*$/);
   assert.equal(comment.body, '<b>Just text</b>');
   const reply = await write('POST', commentsUrl, { body: 'Reply', parentId: comment.id }, ownerCookie);
   assert.equal(reply.json().comment.parentId, comment.id);
@@ -327,6 +328,8 @@ test('anonymous accounts reserve names atomically and retain public activity aft
   assert.equal(profile.statusCode, 200, profile.body);
   assert.deepEqual(Object.keys(profile.json()).sort(), ['avatarId', 'comments', 'handle', 'id', 'posts', 'stats']);
   assert.match(profile.json().avatarId, /^[1-9]\d*$/);
+  assert.equal(upload.json().authorAvatarId, profile.json().avatarId);
+  assert.equal(comment.authorAvatarId, profile.json().avatarId);
   const otherProfile = await app.inject(`/api/profiles/${second.id}`);
   assert.equal(otherProfile.statusCode, 200, otherProfile.body);
   assert.notEqual(otherProfile.json().avatarId, profile.json().avatarId);
@@ -334,7 +337,8 @@ test('anonymous accounts reserve names atomically and retain public activity aft
   assert.deepEqual(profile.json().stats, { posts: 1, comments: 2, moxies: 1 });
   assert.equal(profile.body.includes(first.loginId), false);
   assert.equal((await app.inject(`/api/posts/${postId}`)).json().author, ownerHandle);
-  assert.ok((await app.inject(commentsUrl)).json().every(({ author }) => author === ownerHandle));
+  assert.ok((await app.inject(commentsUrl)).json().every(({ author, authorAvatarId }) =>
+    author === ownerHandle && authorAvatarId === profile.json().avatarId));
 
   await database.pool.query('update accounts set username_change_after=$1 where id=$2', [Date.now() - 1, first.id]);
   const renamed = await write('PUT', settings, { handle: finalHandle }, ownerCookie);
