@@ -23,7 +23,7 @@ export function serveWeb(app: FastifyInstance, webDir: string, pageView: (reques
     catch { return reply.code(400).send({ error: 'Invalid path.' }); }
     if (path.startsWith('/api/') || path.startsWith('/media/')) return reply.callNotFound();
     const publicPage = /^\/(posts|u)\/[a-z0-9-]{1,96}\/?$/.test(path) || /^\/leaderboard\/?$/.test(path);
-    const entry = ['/', '/admin', '/admin/'].includes(path) || publicPage ? '/index.html' : path;
+    const entry = ['/', '/admin', '/admin/', '/create', '/create/'].includes(path) || publicPage ? '/index.html' : path;
     const file = resolve(root, `.${entry}`);
     if (!file.startsWith(root + sep) || entry.split('/').some((part) => part.startsWith('.'))) return reply.callNotFound();
     const type = contentTypes[extname(file).slice(1)];

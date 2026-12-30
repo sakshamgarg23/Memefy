@@ -16,6 +16,7 @@
     { "source": "/posts/:id", "destination": "/index.html" },
     { "source": "/u/:id", "destination": "/index.html" },
     { "source": "/leaderboard", "destination": "/index.html" },
+    { "source": "/create", "destination": "/index.html" },
     { "source": "/admin", "destination": "/index.html" }
   ]
 }

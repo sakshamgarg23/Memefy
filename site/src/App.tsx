@@ -17,6 +17,8 @@ import { trendingScore } from './trending';
 import { Leaderboard } from './Leaderboard';
 import { useOptimisticReactions } from './useOptimisticReactions';
 const boardPath = () => /^\/leaderboard\/?$/.test(location.pathname);
+const composerPath = '/create';
+const isComposerPath = () => /^\/create\/?$/.test(location.pathname);
 type PostReaction = 'vote' | 'bookmark';
 const reactionPath = (id: string, reaction: PostReaction) => `/api/posts/${id}/${reaction}`;
 
@@ -32,6 +34,7 @@ const SAVE_KEY = 'memeify:saved';
 interface FeedPage { communities: Community[]; posts: Post[]; nextCursor?: string | null; clips?: Post[] }
 
 function linkedPost() {
+  if (isComposerPath()) return null;
   const path = /^\/posts\/([a-z0-9-]{1,96})\/?$/.exec(location.pathname);
   if (path) return path[1];
   const params = new URLSearchParams(location.search);
@@ -49,7 +52,8 @@ export function App() {
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(linkedPost);
   const [profileId, setProfileId] = useState(linkedProfile);
-  const [composing, setComposing] = useState(false);
+  const [composing, setComposing] = useState(isComposerPath);
+  const composerTrigger = useRef<HTMLElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [platform, setPlatform] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
@@ -189,22 +193,29 @@ export function App() {
 
   useEffect(() => {
     const onPopState = () => {
+      const editing = isComposerPath();
+      setComposing(editing);
       setOpenId(linkedPost()); setProfileId(linkedProfile()); setLinkError('');
       setView(previous => boardPath() ? 'leaderboard' : previous === 'leaderboard' ? 'home' : previous);
+      if (!editing && composerTrigger.current) {
+        const trigger = composerTrigger.current;
+        composerTrigger.current = null;
+        window.requestAnimationFrame(() => { if (trigger.isConnected) trigger.focus({ preventScroll: true }); });
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   useEffect(() => {
-    if (!openPost) return;
+    if (composing || !openPost) return;
     const path = postPath(openPost.id);
     if (location.pathname !== path) history.replaceState(history.state, '', path + location.hash);
     const previousTitle = document.title;
     document.title = `${openPost.title} · Memeify`;
     if (location.hash === '#comments') document.getElementById('comments')?.scrollIntoView();
     return () => { document.title = previousTitle; };
-  }, [openPost?.id, openPost?.title]);
+  }, [composing, openPost?.id, openPost?.title]);
 
   useEffect(() => {
     if (openId) return;
@@ -344,9 +355,12 @@ export function App() {
     openPostPage(post, event.currentTarget.href);
   }
 
-  function openPostPage(post: Post, path = postPath(post.id)) {
+  function openPostPage(post: Post, path = postPath(post.id), replaceComposer = false) {
     document.querySelectorAll('video').forEach((video) => video.pause());
-    history.pushState({ fromFeed: true }, '', path);
+    if (replaceComposer) history.replaceState({ fromFeed: Boolean(history.state?.fromComposerEntry) }, '', path);
+    else history.pushState({ fromFeed: true }, '', path);
+    setComposing(false);
+    setProfileId(null);
     setOpenId(post.id);
     setLinked(post);
     setLinkError('');
@@ -380,9 +394,9 @@ export function App() {
 
   function addPost(post: Post) {
     updatePost(post);
-    setComposing(false);
+    composerTrigger.current = null;
     setFeedback('Post published.');
-    openPostPage(post);
+    openPostPage(post, postPath(post.id), true);
   }
 
   function canParticipate(resume?: (account: Account) => void, expired = false) {
@@ -414,7 +428,28 @@ export function App() {
   }
 
   function createPost() {
-    if (canParticipate(() => setComposing(true))) setComposing(true);
+    const trigger = document.activeElement;
+    function openComposer() {
+      closeMenu();
+      setFeedback('');
+      setShareUrl('');
+      if (trigger instanceof HTMLElement) composerTrigger.current = trigger;
+      const query = activeCommunity ? '?' + new URLSearchParams({ community: activeCommunity.id }) : '';
+      history.pushState({ fromComposerEntry: true }, '', composerPath + query);
+      setComposing(true);
+      window.scrollTo(0, 0);
+    }
+    if (canParticipate(openComposer)) openComposer();
+  }
+
+  function closeComposer() {
+    if (history.state?.fromComposerEntry) {
+      history.back();
+    } else {
+      history.replaceState(null, '', '/');
+      setComposing(false);
+      window.scrollTo(0, 0);
+    }
   }
 
   async function signOut() {
@@ -517,6 +552,7 @@ export function App() {
 
   return (
     <>
+      <div hidden={composing}>
       {(!mobile || !profileId) && <header className="site-header">
         <div className="header-inner">
           <button type="button" className="brand" aria-label="Memeify home" onClick={() => changeView('home')}>
@@ -567,7 +603,7 @@ export function App() {
                   <Icon size={19} aria-hidden="true" /> {name}
                 </button>
               ))}
-              <FocusMode onOpen={closeMenu} onLimit={() => { closeMenu(); setComposing(false); dismissSignIn(); }} />
+              <FocusMode onOpen={closeMenu} onLimit={() => { closeMenu(); if (composing) closeComposer(); dismissSignIn(); }} />
             </div>
             {communities.length > 0 && (
               <div className="nav-group community-nav">
@@ -677,6 +713,7 @@ export function App() {
           </button>
         ))}
       </nav>}
+      </div>
       {feedback && (
         <div className="notice" role="status">
           <span>{feedback}</span>
@@ -684,8 +721,9 @@ export function App() {
           <button type="button" aria-label="Dismiss message" onClick={() => { setFeedback(''); setShareUrl(''); }}><X size={17} aria-hidden="true" /></button>
         </div>
       )}
-      {composing && <Composer communities={communities} defaultCommunity={activeCommunity?.id} platform={platform}
-        onAuthRequired={() => { canParticipate(undefined, true); }} onPublished={addPost} onClose={() => setComposing(false)} />}
+      {composing && <Composer communities={communities} platform={platform} signInRequired={!account}
+        defaultCommunity={new URLSearchParams(location.search).get('community') ?? undefined}
+        onAuthRequired={(expired) => { canParticipate(undefined, expired); }} onPublished={addPost} onClose={closeComposer} />}
       {signingIn && (usesNeon
         ? <NeonAccountDialog initialError={signInError} onAccount={completeSignIn} onClose={dismissSignIn} />
         : <AccountDialog available={authenticationAvailable} onAccount={completeSignIn} onClose={dismissSignIn} />)}
