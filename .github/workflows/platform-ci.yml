@@ -59,7 +59,9 @@ jobs:
       - run: docker compose up --build -d
       - name: Check gateway routes
         run: |
-          curl --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/health/ready
+          curl --fail --silent --show-error \
+            --retry 12 --retry-all-errors --retry-delay 2 --retry-max-time 35 --max-time 5 \
+            http://127.0.0.1:8080/health/ready
           curl --fail --silent --show-error http://127.0.0.1:8080/api/v1/categories
           curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8080/api/posts
           curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8080/
