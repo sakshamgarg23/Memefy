@@ -2,16 +2,16 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { type Account, postPath, profilePath, request, timeAgo } from './community';
 import { AccountSettings } from './Account';
+import { ProfileAvatar } from './ProfileAvatar';
 
 interface Profile {
   id: string;
   handle: string;
+  avatarId: string;
   stats: { posts: number; moxies: number; comments: number };
   posts: { id: string; title: string; preview: string | null; alt: string; score: number }[];
   comments: { id: string; post: string; title: string; body: string; hasGif: boolean; createdAt: number }[];
 }
-
-const avatars = ['🐱', '🦝', '🐸', '🐙', '🦊', '🐢', '🐼', '🦆'];
 
 export function AuthorName({ name, id }: { name: string; id?: string | null }) {
   return id ? <a className="author-link" href={profilePath(id)}>{name}</a> : name;
@@ -47,7 +47,7 @@ export function ProfilePage({ id, refreshToken, account, onAccount, onSignOut }:
     {profile && <>
       <header className="profile-header post">
         <div className="profile-identity">
-          <span className="profile-avatar" aria-hidden="true">{avatars[parseInt(profile.id.slice(0, 4), 16) % avatars.length]}</span>
+          <ProfileAvatar id={profile.avatarId} />
           <h1 className="post-page-title" title={handle}>{handle}</h1>
         </div>
         <dl className="profile-stats">

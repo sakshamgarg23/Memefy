@@ -129,7 +129,8 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
 
   app.get('/api/profiles/:id', async (request) => {
     const { id } = parse(z.object({ id: uuid }), request.params);
-    const { rows: [profile] } = await pool.query<{ id: string; handle: string }>('select id,handle from accounts where id=$1', [id]);
+    const { rows: [profile] } = await pool.query<{ id: string; handle: string; avatarId: string }>(
+      'select id,handle,avatar_id::text as "avatarId" from accounts where id=$1', [id]);
     if (!profile) throw new HttpError(404, 'This profile is unavailable.');
     const [recentPosts, recentComments, totals] = await Promise.all([
       pool.query(`select id,title,kind,(case when kind='image' then media else poster end) as preview,alt,score,

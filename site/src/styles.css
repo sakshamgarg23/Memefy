@@ -340,7 +340,46 @@ a { color: inherit; text-decoration: none; }
 .profile-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .profile-identity { display: flex; gap: 12px; align-items: center; }
 .profile-identity h1 { min-width: 0; margin: 0; font-size: clamp(23px, 5.5vw, 36px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.profile-avatar { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 10px; background: var(--lime); font-size: 26px; }
+.profile-avatar {
+  position: relative;
+  flex: none;
+  width: clamp(56px, 11vw, 68px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 2px solid var(--avatar-rim);
+  border-radius: 50%;
+  background-color: var(--avatar-backdrop);
+}
+.profile-avatar[data-rim="double"] { border: 3px double var(--avatar-rim); }
+.profile-avatar[data-rim="dashed"] { border-style: dashed; }
+.profile-avatar[data-rim="dotted"] { border-style: dotted; }
+.profile-avatar[data-backdrop="sunlit"] { background-image: linear-gradient(145deg, #fff8, transparent 60%); }
+.profile-avatar[data-backdrop="spotlight"] { background-image: radial-gradient(ellipse at 70% 24%, #fff9, transparent 53%); }
+.profile-avatar[data-backdrop="stripe"] { background-image: repeating-linear-gradient(135deg, #34341518 0 3px, transparent 3px 10px); }
+.profile-avatar[data-backdrop="grid"] {
+  background-image: linear-gradient(#34341522 1px, transparent 1px), linear-gradient(90deg, #34341522 1px, transparent 1px);
+  background-size: 9px 9px;
+}
+.profile-avatar[data-backdrop="split"] { background-image: linear-gradient(165deg, transparent 50%, #34341529 50%); }
+.profile-avatar-photo {
+  position: absolute;
+  inset: 2px;
+  background-position: var(--avatar-x) var(--avatar-y);
+  background-size: 400% 400%;
+  background-repeat: no-repeat;
+}
+.profile-avatar-photo[data-sheet="a"] { background-image: url('/profile-animals-v1-a.webp'); }
+.profile-avatar-photo[data-sheet="b"] { background-image: url('/profile-animals-v1-b.webp'); }
+.profile-avatar-series {
+  position: absolute;
+  inset: auto auto 1px 50%;
+  translate: -50% 0;
+  padding-inline: 3px;
+  border-radius: 4px;
+  background: #20241d;
+  color: white;
+  font: 700 8px/1.35 monospace;
+}
 .profile-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding-top: 12px; border-top: 1px solid var(--line); text-align: center; }
 .profile-stats div { display: flex; flex-direction: column-reverse; gap: 2px; }
 .profile-stats div + div { border-left: 1px solid var(--line); }

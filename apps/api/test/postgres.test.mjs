@@ -278,7 +278,11 @@ test('anonymous accounts reserve names atomically and retain public activity aft
   const ownerHandle = renames[0].statusCode === 200 ? newHandle : first.handle;
   const profile = await app.inject(`/api/profiles/${first.id}`);
   assert.equal(profile.statusCode, 200, profile.body);
-  assert.deepEqual(Object.keys(profile.json()).sort(), ['comments', 'handle', 'id', 'posts', 'stats']);
+  assert.deepEqual(Object.keys(profile.json()).sort(), ['avatarId', 'comments', 'handle', 'id', 'posts', 'stats']);
+  assert.match(profile.json().avatarId, /^[1-9]\d*$/);
+  const otherProfile = await app.inject(`/api/profiles/${second.id}`);
+  assert.equal(otherProfile.statusCode, 200, otherProfile.body);
+  assert.notEqual(otherProfile.json().avatarId, profile.json().avatarId);
   assert.equal(profile.json().handle, ownerHandle);
   assert.deepEqual(profile.json().stats, { posts: 1, comments: 2, moxies: 1 });
   assert.equal(profile.body.includes(first.loginId), false);
@@ -291,6 +295,7 @@ test('anonymous accounts reserve names atomically and retain public activity aft
   const newOwner = renamed.json().account;
   assert.equal(newOwner.id, first.id);
   assert.equal(newOwner.loginId, first.loginId);
+  assert.equal((await app.inject(`/api/profiles/${first.id}`)).json().avatarId, profile.json().avatarId);
   assert.equal((await app.inject(`/api/posts/${postId}`)).json().author, newOwner.handle);
   assert.equal((await check(first.handle, otherCookie)).json().available, false);
   assert.equal((await write('POST', '/api/account/logout', {}, ownerCookie)).statusCode, 200);

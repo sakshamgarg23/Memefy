@@ -1,0 +1,2 @@
+ALTER TABLE "accounts" ADD COLUMN "avatar_id" bigint NOT NULL GENERATED ALWAYS AS IDENTITY (sequence name "accounts_avatar_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1);--> statement-breakpoint
+ALTER TABLE "accounts" ADD CONSTRAINT "accounts_avatar_id_unique" UNIQUE("avatar_id");
