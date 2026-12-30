@@ -112,7 +112,7 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
         }
         await new Promise((resolve) => window.setTimeout(resolve, 2000));
       }
-      if (active.current) setError('Processing is still underway. Check again here or look in your community’s New feed later.');
+      if (active.current) setError('Processing is still underway. Check again here in a moment.');
     } catch (reason) {
       if (active.current) {
         if (reason instanceof ApiError && (reason.status === 409 || reason.status === 415)) remote.current = null;

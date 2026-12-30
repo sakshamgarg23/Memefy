@@ -215,23 +215,9 @@ a { color: inherit; text-decoration: none; }
 .feed-intro p { margin: 10px 0 0; font-size: 16px; color: var(--intro-muted); }
 .feed-decoration { flex: none; width: clamp(46px, 8vw, 78px); height: auto; color: var(--intro-icon); }
 .feed-intro .community-icon { width: 58px; height: 58px; font-size: 32px; border-radius: 13px; }
-.feed-controls, .feed-info, .feed-sort { display: flex; align-items: center; }
+.feed-controls, .feed-info { display: flex; align-items: center; }
 .feed-controls { justify-content: space-between; gap: 8px; margin: 13px 0; }
-.feed-info { gap: 9px; color: var(--muted); font-size: 14px; }
-.feed-sort { gap: 5px; }
-.feed-sort button {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  font-weight: 740;
-}
-.feed-sort button:hover { background: var(--soft); }
-.feed-sort button[aria-pressed="true"] { background: var(--card); }
+.feed-info { gap: 9px; margin-inline-start: auto; color: var(--muted); font-size: 14px; }
 
 .post-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px; }
 .post {
@@ -277,7 +263,21 @@ a { color: inherit; text-decoration: none; }
   margin-inline: auto;
 }
 .post-media-video video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.post-media-video video:fullscreen { width: 100%; height: 100%; object-fit: cover; }
+.post-media-video:fullscreen { width: 100%; height: 100%; border-radius: 0; }
+.video-hit-area, .video-sound { position: absolute; border: 0; padding: 0; }
+.video-hit-area { inset: 0; background: transparent; touch-action: manipulation; }
+.video-hit-area:focus-visible { outline-offset: -4px; }
+.video-sound {
+  display: grid;
+  place-items: center;
+  inset: auto 8px 8px auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / .72);
+  color: white;
+}
+.video-sound:hover { background: rgb(0 0 0 / .9); }
 .media-unavailable { padding: 20px; text-align: center; background: var(--soft); border-radius: 8px; }
 .media-unavailable p { margin: 0 0 5px; }
 .media-unavailable a, .profile-section .comment-list a { color: var(--link); font-weight: 750; }
@@ -331,6 +331,10 @@ a { color: inherit; text-decoration: none; }
 .modal-header { display: flex; align-items: start; justify-content: space-between; gap: 13px; }
 .modal-header h2 { margin: 0; font-size: clamp(25px, 4.2vw, 34px); line-height: 1.08; letter-spacing: -.052em; overflow-wrap: anywhere; }
 .thread-meta { margin: 3px 0 14px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.post-report { margin-top: 12px; color: var(--muted); font-size: 14px; }
+.post-report summary { width: fit-content; cursor: pointer; }
+.post-report form { margin-top: 8px; max-width: 340px; }
+.post-report p { margin: 8px 0 0; }
 .discussion { margin-top: 18px; padding-top: 15px; border-top: 1px solid var(--line); scroll-margin-top: 88px; }
 .discussion h3 { margin: 0; font-size: 22px; letter-spacing: -.035em; }
 .discussion h3 span { margin-left: 3px; font-size: 15px; color: var(--muted); }
@@ -429,7 +433,7 @@ a { color: inherit; text-decoration: none; }
 .comment-form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .composer-form { margin-top: 15px; }
 .comment-form label, .composer-form label { display: block; font-weight: 740; font-size: 14px; }
-.comment-form input, .comment-form textarea, .composer-form input, .composer-form select, .composer-form textarea {
+.comment-form input, .comment-form select, .comment-form textarea, .composer-form input, .composer-form select, .composer-form textarea {
   display: block;
   width: 100%;
   min-width: 0;
@@ -526,14 +530,6 @@ a { color: inherit; text-decoration: none; }
   .feed-controls { margin-block: 8px; }
   .post { padding: 11px; }
   .post-media img { max-height: 58dvh; }
-  .post-media-video {
-    left: 50%;
-    width: 100vw;
-    max-height: 100dvh;
-    margin-inline: 0;
-    translate: -50% 0;
-    border-radius: 0;
-  }
   .post-actions { flex-wrap: nowrap; justify-content: space-between; gap: 4px; margin-top: 4px; }
   .post-actions-group { gap: 2px; }
   .post-actions .action-button { width: 44px; padding: 0; border-color: transparent; background: transparent; }

@@ -1,36 +1,45 @@
 let activePlayer: { video: HTMLVideoElement; pause: () => void } | undefined;
 
-export function playPostVideoInView(video: HTMLVideoElement) {
-  if (!('IntersectionObserver' in window)) return undefined;
-
+export function playPostVideoInView(frame: HTMLElement, video: HTMLVideoElement) {
+  const hoverInput = window.matchMedia('(any-hover: hover) and (any-pointer: fine)');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const listeners = new AbortController();
   const { signal } = listeners;
   let visible = false;
+  let hovering = false;
   let userPaused = false;
   let automaticPause = false;
-  let starting = false;
 
   function pause() {
+    video.muted = true;
     if (video.paused) return;
     automaticPause = true;
     video.pause();
   }
 
+  const isFullscreen = () => document.fullscreenElement === frame;
+
   function syncPlayback() {
-    const fullscreen = document.fullscreenElement === video;
-    if ((!visible && !fullscreen) || document.hidden) {
+    if ((!visible && !isFullscreen()) || document.hidden) {
       pause();
       return;
     }
-    if (reducedMotion.matches || userPaused || starting || !video.paused || video.ended) return;
-    starting = true;
+    if (reducedMotion.matches || (hoverInput.matches && !hovering && !isFullscreen()) || userPaused || !video.paused) return;
     video.muted = true;
-    void video.play().catch(() => {
-      // Native controls remain available if the browser turns down autoplay.
-    }).finally(() => { starting = false; });
+    void video.play().catch(() => {});
   }
 
+  frame.addEventListener('pointerenter', (event) => {
+    if (event.pointerType === 'touch') return;
+    hovering = true;
+    userPaused = false;
+    syncPlayback();
+  }, { signal });
+  frame.addEventListener('pointerleave', (event) => {
+    if (event.pointerType === 'touch') return;
+    hovering = false;
+    if (!isFullscreen()) pause();
+  }, { signal });
   video.addEventListener('play', () => {
     userPaused = false;
     if (activePlayer?.video !== video) activePlayer?.pause();
@@ -44,9 +53,10 @@ export function playPostVideoInView(video: HTMLVideoElement) {
 
   const observer = new IntersectionObserver(([entry]) => {
     visible = Boolean(entry?.isIntersecting && entry.intersectionRatio >= 0.5);
+    if (entry?.isIntersecting && video.preload === 'none') video.preload = 'metadata';
     syncPlayback();
   }, { threshold: 0.5 });
-  observer.observe(video);
+  observer.observe(frame);
   document.addEventListener('visibilitychange', syncPlayback, { signal });
   document.addEventListener('fullscreenchange', syncPlayback, { signal });
   reducedMotion.addEventListener('change', syncPlayback, { signal });

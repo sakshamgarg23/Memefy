@@ -242,9 +242,19 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     await auth.limit(reply, `report:${account.id}`, 8, 600_000);
     const { id } = parse(params, request.params);
     const { reason } = parse(z.object({ reason: z.string().trim().min(3).max(300) }), request.body);
-    await store.find(id, account.id);
-    await pool.query('insert into reports values ($1,$2,$3,$4) on conflict do nothing', [id, account.id, reason, Date.now()]);
-    return { ok: true };
+    const { rows: [result] } = await pool.query<{ available: boolean; submitted: boolean }>(`
+      with visible as (
+        select id from posts where id=$1 and published and hidden_at is null for share
+      ), submitted as (
+        insert into reports(post,account,reason,created_at)
+        select id,$2,$3,$4 from visible
+        on conflict (post,account) do nothing
+        returning post
+      )
+      select exists(select 1 from visible) as available, exists(select 1 from submitted) as submitted`,
+    [id, account.id, reason, Date.now()]);
+    if (!result?.available) throw new HttpError(404, 'This post is unavailable.');
+    return { ok: true, alreadyReported: !result.submitted };
   });
 
   app.get('/api/uploads/:id', async (request, reply) => {

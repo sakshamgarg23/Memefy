@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  ArrowLeft, ArrowUpRight, Bookmark, CircleUserRound, Clock3, Flame, House, LayoutGrid, Play, Plus, RefreshCw, Search, Sticker, Trophy, Video, X,
+  ArrowLeft, ArrowUpRight, Bookmark, CircleUserRound, Flame, House, LayoutGrid, Play, Plus, RefreshCw, Search, Sticker, Trophy, Video, X,
 } from 'lucide-react';
 import { ApiError, type Account, type Community, type Post, type Vote, matchesSearch, postPath, profilePath, request, send, stored } from './community';
 import { AccountDialog } from './Account';
@@ -46,7 +46,6 @@ export function App() {
   const [communities, setCommunities] = useState<Community[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
   const [view, setView] = useState<View>(() => boardPath() ? 'leaderboard' : 'home');
-  const [sort, setSort] = useState<'top' | 'new'>('top');
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(linkedPost);
   const [profileId, setProfileId] = useState(linkedProfile);
@@ -97,9 +96,9 @@ export function App() {
       return matchesSearch(post, byId.get(post.community)?.name ?? '', query);
     })
     .sort((first, second) => (view === 'trending' ? trendingScore(second, now) - trendingScore(first, now)
-      : sort === 'top' ? second.score - first.score : 0) || second.createdAt - first.createdAt || second.id.localeCompare(first.id));
+      : second.score - first.score) || second.createdAt - first.createdAt || second.id.localeCompare(first.id));
 
-  const filters = new URLSearchParams({ order: view === 'trending' ? 'trending' : sort });
+  const filters = new URLSearchParams({ order: view === 'trending' ? 'trending' : 'top' });
   if (typeof view === 'object') filters.set('category', view.community);
   if (view === 'videos') filters.set('kind', 'video');
   if (view === 'saved') filters.set('saved', '1');
@@ -342,8 +341,12 @@ export function App() {
   function showPost(event: MouseEvent<HTMLAnchorElement>, post: Post) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
+    openPostPage(post, event.currentTarget.href);
+  }
+
+  function openPostPage(post: Post, path = postPath(post.id)) {
     document.querySelectorAll('video').forEach((video) => video.pause());
-    history.pushState({ fromFeed: true }, '', event.currentTarget.href);
+    history.pushState({ fromFeed: true }, '', path);
     setOpenId(post.id);
     setLinked(post);
     setLinkError('');
@@ -377,11 +380,9 @@ export function App() {
 
   function addPost(post: Post) {
     updatePost(post);
-    changeCommunity(post.community);
-    setSort('new');
     setComposing(false);
     setFeedback('Post published.');
-    if (platform) refresh();
+    openPostPage(post);
   }
 
   function canParticipate(resume?: (account: Account) => void, expired = false) {
@@ -615,10 +616,7 @@ export function App() {
               : <Sticker className="feed-decoration" size={79} strokeWidth={1.45} aria-hidden="true" />}
           </header>}
           <div className="feed-controls">
-            {view === 'trending' ? <span className="muted">Past 7 days</span> : <div className="feed-sort" role="group" aria-label="Sort posts">
-              <button type="button" aria-pressed={sort === 'top'} onClick={() => setSort('top')}><Flame size={17} aria-hidden="true" /> Top</button>
-              <button type="button" aria-pressed={sort === 'new'} onClick={() => setSort('new')}><Clock3 size={16} aria-hidden="true" /> New</button>
-            </div>}
+            {view === 'trending' && <span className="muted">Past 7 days</span>}
             <div className="feed-info">
               <span aria-live="polite">{loading ? 'Updating…' : `${visible.length} ${visible.length === 1 ? 'post' : 'posts'}`}</span>
               <button type="button" className="icon-button" aria-label="Refresh feed" disabled={loading} onClick={refresh}><RefreshCw size={17} aria-hidden="true" /></button>

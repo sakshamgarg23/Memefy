@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react';
-import { Bookmark, Download, Heart, MessageCircle, Play, Share2 } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react';
+import { Bookmark, Download, Heart, MessageCircle, Play, Share2, Volume2, VolumeX } from 'lucide-react';
 import { ApiError, type Account, type Comment, type Community, type Post, type Vote, postPath, request, send, timeAgo } from './community';
 import { AuthorName } from './Profile';
 import { GifPicker } from './GifPicker';
@@ -11,17 +11,65 @@ export function CommunityIcon({ id, name }: { id: string; name: string }) {
   return <span aria-hidden="true" className={`community-icon tone-${id}`}>{name[0]}</span>;
 }
 
+function PostVideo({ post, detail, onError }: { post: Post; detail: boolean; onError: () => void }) {
+  const [ratio, setRatio] = useState<number>();
+  const [muted, setMuted] = useState(true);
+  const [playing, setPlaying] = useState(false);
+  const frame = useRef<HTMLDivElement>(null);
+  const player = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    if (frame.current && player.current) return playPostVideoInView(frame.current, player.current);
+  }, []);
+
+  function togglePlayback() {
+    const video = player.current;
+    if (!video) return;
+    if (video.paused) void video.play().catch(() => {});
+    else video.pause();
+  }
+
+  function toggleSound() {
+    const video = player.current;
+    if (!video) return;
+    video.muted = !video.muted;
+    setMuted(video.muted);
+    if (!video.muted && video.paused) void video.play().catch(() => {});
+  }
+
+  function toggleFullscreen() {
+    const element = frame.current;
+    if (document.fullscreenElement === element) void document.exitFullscreen().catch(() => {});
+    else void element?.requestFullscreen?.().catch(() => {});
+  }
+
+  return (
+    <div ref={frame} className="post-media post-media-video" style={{ '--video-ratio': ratio } as CSSProperties}>
+      <video ref={player} src={post.media} poster={post.poster ?? undefined} muted={muted} playsInline
+        preload={detail ? 'metadata' : 'none'} aria-label={post.alt} onError={onError}
+        onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+        onVolumeChange={({ currentTarget }) => setMuted(currentTarget.muted)}
+        onLoadedMetadata={({ currentTarget }) => {
+          if (currentTarget.videoWidth && currentTarget.videoHeight) setRatio(currentTarget.videoWidth / currentTarget.videoHeight);
+        }} />
+      <button className="video-hit-area" type="button" aria-label={`${playing ? 'Pause' : 'Play'} ${post.title}`}
+        aria-keyshortcuts="F" onClick={togglePlayback} onDoubleClick={toggleFullscreen}
+        onKeyDown={(event) => {
+          if (event.key.toLowerCase() !== 'f' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+          event.preventDefault();
+          toggleFullscreen();
+        }} />
+      <button className="video-sound" type="button" aria-label={muted ? 'Unmute video' : 'Mute video'} onClick={toggleSound}>
+        {muted ? <VolumeX size={19} aria-hidden="true" /> : <Volume2 size={19} aria-hidden="true" />}
+      </button>
+    </div>
+  );
+}
+
 export function PostMedia({ post, detail = false, onOpen }: {
   post: Post; detail?: boolean; onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const [failed, setFailed] = useState(false);
-  const [videoRatio, setVideoRatio] = useState<number>();
-  const player = useRef<HTMLVideoElement>(null);
-
-  useEffect(() => {
-    const video = player.current;
-    if (video) return playPostVideoInView(video);
-  }, [post.media, failed]);
 
   if (failed) {
     return (
@@ -32,14 +80,7 @@ export function PostMedia({ post, detail = false, onOpen }: {
     );
   }
   if (post.kind === 'video') {
-    return (
-      <div className="post-media post-media-video" style={{ '--video-ratio': videoRatio } as CSSProperties}>
-        <video ref={player} src={post.media} poster={post.poster ?? undefined} controls muted playsInline preload={detail ? 'metadata' : 'none'}
-          aria-label={post.alt} onError={() => setFailed(true)} onLoadedMetadata={({ currentTarget }) => {
-            if (currentTarget.videoWidth && currentTarget.videoHeight) setVideoRatio(currentTarget.videoWidth / currentTarget.videoHeight);
-          }} />
-      </div>
-    );
+    return <PostVideo key={post.media} post={post} detail={detail} onError={() => setFailed(true)} />;
   }
   const image = <img src={post.media} alt={post.alt} loading={detail ? 'eager' : 'lazy'} onError={() => setFailed(true)} />;
   return onOpen
@@ -137,6 +178,61 @@ function orderComments(comments: Comment[]) {
   return ordered;
 }
 
+type Participate = (resume?: (account: Account) => void, expired?: boolean) => boolean;
+
+function PostReport({ postId, onParticipate }: { postId: string; onParticipate: Participate }) {
+  const reasonId = useId();
+  const [category, setCategory] = useState('');
+  const [sending, setSending] = useState(false);
+  const [confirmation, setConfirmation] = useState('');
+  const [error, setError] = useState('');
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending || confirmation) return;
+    const reason = category === 'other' ? String(new FormData(event.currentTarget).get('details') ?? '').trim() : category;
+    if (reason.length < 3) {
+      setError('Enter a reason with at least 3 characters.');
+      return;
+    }
+    setError('');
+    const resume = async () => {
+      setSending(true);
+      try {
+        const result = await send<{ alreadyReported: boolean }>(`/api/posts/${encodeURIComponent(postId)}/report`, 'POST', { reason });
+        setConfirmation(result.alreadyReported ? 'You already reported this post.' : 'Report sent to moderators.');
+      } catch (reason) {
+        if (reason instanceof ApiError && reason.status === 401) onParticipate(resume, true);
+        else setError((reason as Error).message);
+      } finally {
+        setSending(false);
+      }
+    };
+    if (onParticipate(resume)) void resume();
+  }
+
+  return (
+    <details className="post-report">
+      <summary>Report post</summary>
+      {confirmation ? <p role="status">{confirmation}</p> : (
+        <form className="comment-form" onSubmit={submit}>
+          <div>
+            <label htmlFor={reasonId}>Reason</label>
+            <select id={reasonId} value={category} onChange={(event) => { setCategory(event.target.value); setError(''); }} required disabled={sending}>
+              <option value="">Choose a reason</option>
+              <option value="Spam">Spam</option>
+              <option value="other">Something else</option>
+            </select>
+          </div>
+          {category === 'other' && <label>Details<input name="details" required minLength={3} maxLength={300} disabled={sending} /></label>}
+          <button className="button" type="submit" disabled={sending}>{sending ? 'Sending…' : 'Send report'}</button>
+          {error && <p className="form-error" role="alert">{error}</p>}
+        </form>
+      )}
+    </details>
+  );
+}
+
 export function PostPage({ post, community, actions, accountId, onUpdated, platform, onParticipate, refreshToken, reactions }: {
   post: Post;
   community: Community;
@@ -144,7 +240,7 @@ export function PostPage({ post, community, actions, accountId, onUpdated, platf
   accountId?: string;
   onUpdated: (post: Post) => void;
   platform: boolean;
-  onParticipate: (resume?: (account: Account) => void, expired?: boolean) => boolean;
+  onParticipate: Participate;
   refreshToken: number;
   reactions: OptimisticReactions;
 }) {
@@ -164,7 +260,6 @@ export function PostPage({ post, community, actions, accountId, onUpdated, platf
   const [loadingError, setLoadingError] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
-  const [reportStatus, setReportStatus] = useState('');
   const [likeError, setLikeError] = useState('');
   const [reload, setReload] = useState(0);
   const url = `/api/posts/${post.id}/comments`;
@@ -271,6 +366,7 @@ export function PostPage({ post, community, actions, accountId, onUpdated, platf
       {post.body && <p className="post-caption">{post.body}</p>}
       <PostMedia post={post} detail />
       <PostToolbar post={post} actions={actions} />
+      {platform && <PostReport postId={post.id} onParticipate={onParticipate} />}
       <section id="comments" className="discussion" aria-labelledby="comments-title">
         <h3 id="comments-title">Comments <span>{post.commentCount}</span></h3>
         <form className="comment-form" onSubmit={submit}>
@@ -335,28 +431,6 @@ export function PostPage({ post, community, actions, accountId, onUpdated, platf
               </li>;
             })}
           </ul>
-        )}
-        {platform && (
-          <details>
-            <summary>Report post</summary>
-            <form className="comment-form" onSubmit={(event) => {
-              event.preventDefault();
-              const form = event.currentTarget;
-              const data = Object.fromEntries(new FormData(form));
-              const resume = () => void send(`/api/posts/${post.id}/report`, 'POST', data).then(() => {
-                form.reset();
-                setReportStatus('Report submitted.');
-              }).catch((reason: Error) => {
-                if (reason instanceof ApiError && reason.status === 401) onParticipate(resume, true);
-                else setReportStatus(reason.message);
-              });
-              if (onParticipate(resume)) resume();
-            }}>
-              <label>Reason<input name="reason" required minLength={3} maxLength={300} /></label>
-              <button className="button" type="submit">Send report</button>
-              {reportStatus && <p role="status">{reportStatus}</p>}
-            </form>
-          </details>
         )}
       </section>
     </article>

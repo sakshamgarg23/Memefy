@@ -112,12 +112,17 @@ test('the community API keeps concurrent votes idempotent and protects post mode
   const stats = await app.inject({ url: '/api/admin/stats', headers: operatorHeaders });
   assert.equal(stats.statusCode, 200);
   assert.equal(stats.json().registeredUsers, before.accounts + 1);
-  const report = await app.inject({ method: 'POST', url: postUrl + '/report', payload: { reason: 'Needs a moderation review.' }, headers });
-  assert.equal(report.statusCode, 200);
+  const report = (reason, authHeaders = headers) => app.inject({
+    method: 'POST', url: postUrl + '/report', payload: { reason }, headers: authHeaders,
+  });
+  assert.equal((await report('Spam', { 'x-memeify-request': '1' })).statusCode, 401);
+  const submitted = await Promise.all([report('Spam'), report('Spam')]);
+  assert.ok(submitted.every((response) => response.statusCode === 200));
+  assert.deepEqual(submitted.map((response) => response.json().alreadyReported).sort(), [false, true]);
   const reported = await adminList('reported');
   assert.equal(reported.statusCode, 200, reported.body);
   assert.equal(reported.json().posts[0].reportCount, 1);
-  assert.deepEqual(reported.json().posts[0].reasons, ['Needs a moderation review.']);
+  assert.deepEqual(reported.json().posts[0].reasons, ['Spam']);
   assert.equal((await adminList('trending')).json().posts[0].id, id);
   assert.equal(await trendingInCategory(), true);
 
@@ -133,6 +138,7 @@ test('the community API keeps concurrent votes idempotent and protects post mode
   assert.equal(hidden.statusCode, 200);
   assert.equal(await onFeed(), undefined);
   assert.equal((await app.inject(postUrl)).statusCode, 404);
+  assert.equal((await report('Spam')).statusCode, 404);
   assert.equal((await adminList('hidden')).json().posts[0].hidden, true);
   assert.equal((await adminList('reported')).json().posts.length, 0);
 
