@@ -49,6 +49,7 @@ test('verified Neon accounts keep their existing creator identity and cannot ran
   const subject = randomUUID();
   const email = 'test.' + suffix + '@gmail.com';
   const handle = 'qa' + suffix;
+  const newHandles = ['first' + suffix, 'second' + suffix];
   const newSubject = randomUUID();
   const duplicateSubject = randomUUID();
   t.after(async () => {
@@ -57,6 +58,7 @@ test('verified Neon accounts keep their existing creator identity and cannot ran
         [[subject, newSubject, duplicateSubject].map(value => 'neon:sync:' + digest(value))]);
       const { rows } = await db.pool.query('select id from accounts where neon_auth_id=$1', [newSubject]);
       if (rows[0]) await db.pool.query('update username_pool set reserved_for=null,claimed=false where reserved_for=$1', [rows[0].id]);
+      await db.pool.query('delete from username_pool where key=any($1) and reserved_for=$2', [newHandles, id]);
       await db.pool.query('delete from accounts where id=$1 or neon_auth_id=$2', [id, newSubject]);
     } finally {
       await app.close();
@@ -79,7 +81,7 @@ test('verified Neon accounts keep their existing creator identity and cannot ran
   const requests = await Promise.all([sync(token), sync(token)]);
   for (const result of requests) {
     assert.equal(result.statusCode, 200, result.body);
-    assert.deepEqual(result.json().account, { id, handle, loginId: null, verified: true });
+    assert.deepEqual(result.json().account, { id, handle, loginId: null, verified: true, usernameChangeAfter: null });
   }
   const { rows: [original] } = await db.pool.query('select board_unlocked from accounts where id=$1', [id]);
   assert.equal(original.board_unlocked, true);
@@ -92,6 +94,20 @@ test('verified Neon accounts keep their existing creator identity and cannot ran
   const session = await app.inject({ url: '/api/account', headers: { authorization: 'Bearer ' + token } });
   assert.equal(session.json().account.id, id);
   assert.equal(session.json().authenticationProvider, 'neon');
+  const rename = handle => app.inject({
+    method: 'PUT', url: '/api/account/username', payload: { handle },
+    headers: { 'x-memeify-request': '1', authorization: 'Bearer ' + token },
+  });
+  const before = Date.now();
+  const renames = await Promise.all(newHandles.map(rename));
+  assert.deepEqual(renames.map(({ statusCode }) => statusCode).sort(), [200, 409]);
+  const renamed = renames.find(({ statusCode }) => statusCode === 200).json().account;
+  assert.ok(renamed.usernameChangeAfter >= before + 30 * 24 * 60 * 60 * 1000);
+  const repeated = await rename(renamed.handle);
+  assert.equal(repeated.statusCode, 200, repeated.body);
+  assert.deepEqual(repeated.json().account, renamed);
+  const restored = await sync(token);
+  assert.deepEqual(restored.json().account, renamed);
   const proxy = await app.inject({
     url: '/api/neon-auth/get-session',
     headers: { 'x-memeify-request': '1', cookie: 'memeify_operator=private; __Secure-neon-auth.session_token=owned-by-neon' },

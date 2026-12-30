@@ -18,7 +18,7 @@ pnpm db:migrate
 pnpm start:api
 ```
 
-The native API serves the built site at `http://127.0.0.1:4000`. For frontend hot reload, set `MEMEIFY_DEV_API_URL=http://127.0.0.1:4000` in `.env` and run `npm run dev:site` in another terminal. Set `MEMEIFY_SECURE_COOKIES=1` when serving over HTTPS. See the launch guide for media worker and migration settings. [Local launch guide](local-launch.md)
+The native API serves the built site at `http://127.0.0.1:4000`. For hot reload, run `npm run dev` and open `http://localhost:5173`. The dev process prints email verification codes in its terminal. Set `MEMEIFY_SECURE_COOKIES=1` when serving the native API over HTTPS. [Local launch guide](local-launch.md)
 
 To replenish the pool, extend the curated list or its combinations in [username-seed.ts](../packages/database/src/username-seed.ts), rebuild the database package with `pnpm --filter @memeify/database build` and rerun `pnpm db:migrate`. The seed keeps existing claims and prints the number of available names. When the pool is empty, registration returns a temporary error and existing accounts can still sign in.
 

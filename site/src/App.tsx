@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   ArrowLeft, ArrowUpRight, Bookmark, CircleUserRound, Clock3, Flame, House, LogIn, Menu, Play, Plus, RefreshCw, Search, Sticker, Video, X,
 } from 'lucide-react';
-import { ApiError, type Account, type Community, type Post, type Vote, matchesSearch, postPath, request, send, stored } from './community';
-import { AccountDialog, AccountSettings } from './Account';
+import { ApiError, type Account, type Community, type Post, type Vote, matchesSearch, postPath, profilePath, request, send, stored } from './community';
+import { AccountDialog } from './Account';
 import { NeonAccountDialog } from './NeonAccount';
 import { clearNeonAccount, loadNeonAccount, neonAuth } from './neon-auth';
 import { BrandLogo } from './BrandLogo';
@@ -52,7 +52,6 @@ export function App() {
   const [platform, setPlatform] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
   const [signingIn, setSigningIn] = useState(false);
-  const [settings, setSettings] = useState(false);
   const [authenticationAvailable, setAuthenticationAvailable] = useState(true);
   const [usesNeon, setUsesNeon] = useState(false);
   const [signInError, setSignInError] = useState('');
@@ -346,6 +345,13 @@ export function App() {
     resume?.();
   }
 
+  function updateAccount(next: Account) {
+    const renameAuthor = (post: Post) => post.authorId === next.id ? { ...post, author: next.handle } : post;
+    setAccount(next);
+    setPosts((items) => items.map(renameAuthor));
+    setRemoteClips((items) => items.map(renameAuthor));
+  }
+
   function createPost() {
     if (canParticipate(() => setComposing(true))) setComposing(true);
   }
@@ -358,9 +364,9 @@ export function App() {
         clearNeonAccount();
       } else await send('/api/account/logout', 'POST', {});
       setAccount(null);
-      setSettings(false);
       setLinked(null);
       setPosts([]);
+      changeView('home');
     } catch (error) { setFeedback((error as Error).message); }
   }
 
@@ -396,12 +402,12 @@ export function App() {
       saved: platform ? Boolean(post.saved) : saved.includes(post.id),
       voting: votingIds.includes(post.id),
       onVote: (item, value) => {
-        if (account && !account.verified) { setSettings(true); return; }
+        if (account && !account.verified) { openAccount(); return; }
         const resume = () => void vote(item, value);
         if (canParticipate(resume)) resume();
       },
       onSave: (item) => {
-        if (account && !account.verified) { setSettings(true); return; }
+        if (account && !account.verified) { openAccount(); return; }
         const resume = () => void send<Post>(`/api/posts/${item.id}/bookmark`, 'PUT', { saved: !item.saved })
           .then(updatePost).catch((error: Error) => {
             if (error instanceof ApiError && error.status === 401) canParticipate(resume, true);
@@ -420,8 +426,15 @@ export function App() {
 
   function openAccount() {
     closeMenu();
-    if (account) setSettings(true);
-    else canParticipate();
+    if (!account) {
+      canParticipate();
+      return;
+    }
+    if (profileId !== account.id) history.pushState(null, '', profilePath(account.id));
+    setOpenId(null);
+    setLinked(null);
+    setProfileId(account.id);
+    window.scrollTo({ top: 0 });
   }
 
   return (
@@ -473,7 +486,7 @@ export function App() {
                   <Icon size={19} aria-hidden="true" /> {name}
                 </button>
               ))}
-              <FocusMode onOpen={closeMenu} onLimit={() => { closeMenu(); setComposing(false); setSettings(false); dismissSignIn(); }} />
+              <FocusMode onOpen={closeMenu} onLimit={() => { closeMenu(); setComposing(false); dismissSignIn(); }} />
             </div>
             {communities.length > 0 && (
               <div className="nav-group community-nav">
@@ -497,7 +510,8 @@ export function App() {
         </aside>
 
         {view === 'leaderboard' && !openId && !profileId ? <Leaderboard key={account?.id ?? 'guest'} account={account}
-          onAccount={openAccount} onCreate={createPost} /> : profileId ? <ProfilePage key={profileId} id={profileId} refreshToken={reload} /> : openId ? <main className="feed" id="feed">
+          onAccount={openAccount} onCreate={createPost} /> : profileId ? <ProfilePage key={profileId} id={profileId}
+            refreshToken={reload} account={account} onAccount={updateAccount} onSignOut={signOut} /> : openId ? <main className="feed" id="feed">
           <a className="button back-to-feed" href="/" onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
@@ -586,8 +600,6 @@ export function App() {
       {signingIn && (usesNeon
         ? <NeonAccountDialog initialError={signInError} onAccount={completeSignIn} onClose={dismissSignIn} />
         : <AccountDialog available={authenticationAvailable} onAccount={completeSignIn} onClose={dismissSignIn} />)}
-      {settings && account && <AccountSettings account={account} onAccount={(next) => { setAccount(next); refresh(); }}
-        onSignOut={() => void signOut()} onClose={() => setSettings(false)} />}
     </>
   );
 }

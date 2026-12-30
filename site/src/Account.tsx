@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { type Account, profilePath, request, send } from './community';
+import { LogOut } from 'lucide-react';
+import { type Account, send } from './community';
 import { Modal } from './Modal';
 
 function MailboxFields() {
@@ -88,39 +89,39 @@ export function AccountDialog({ available, onAccount, onClose }: {
   );
 }
 
-export function AccountSettings({ account, onAccount, onSignOut, onClose }: {
+export function AccountSettings({ account, onAccount, onSignOut }: {
   account: Account;
   onAccount: (account: Account) => void;
-  onSignOut: () => void;
-  onClose: () => void;
+  onSignOut: () => Promise<void>;
 }) {
   const [handle, setHandle] = useState(account.handle);
   const [message, setMessage] = useState('');
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
 
-  async function submit(check: boolean) {
+  const nextChange = account.usernameChangeAfter;
+  const locked = nextChange != null && nextChange > Date.now();
+  const label = locked ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(nextChange) : '';
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending || locked || handle.trim() === account.handle) return;
     setPending(true);
     setMessage('');
     setError(false);
     try {
-      if (check) {
-        const result = await request<{ available: boolean; message: string }>(`/api/account/username?handle=${encodeURIComponent(handle.trim())}`);
-        setMessage(result.message);
-        setError(!result.available);
-      } else {
-        const result = await send<{ account: Account }>('/api/account/username', 'PUT', { handle });
-        onAccount(result.account);
-        setHandle(result.account.handle);
-        setMessage('Username updated.');
-      }
+      const result = await send<{ account: Account }>('/api/account/username', 'PUT', { handle });
+      onAccount(result.account);
+      setHandle(result.account.handle);
+      setMessage('Username updated.');
     } catch (reason) {
       setMessage((reason as Error).message);
       setError(true);
     } finally { setPending(false); }
   }
 
-  return <Modal title="Account settings" onClose={onClose}>
+  return <section className="post profile-section profile-settings" aria-labelledby="profile-settings">
+    <h2 id="profile-settings">Account settings</h2>
     {!account.verified && <form className="composer-form" onSubmit={async (event) => {
       event.preventDefault();
       if (pending) return;
@@ -136,19 +137,24 @@ export function AccountSettings({ account, onAccount, onSignOut, onClose }: {
       <MailboxFields />
       <button className="button button-accent" type="submit" disabled={pending}>Verify email</button>
     </form>}
-    <form className="composer-form" onSubmit={(event) => { event.preventDefault(); void submit(false); }}>
-      <label>Public username<input value={handle} minLength={3} maxLength={28} required disabled={pending}
-        onChange={(event) => { setHandle(event.target.value); setMessage(''); }} /></label>
-      <div className="comment-form-actions">
-        <button className="button" type="button" disabled={pending || !handle.trim()} onClick={() => void submit(true)}>Check availability</button>
-        <button className="button button-accent" type="submit" disabled={pending || handle.trim() === account.handle}>Save username</button>
+    <form className="composer-form" onSubmit={submit}>
+      <div className="profile-setting-row">
+        <label>Username<input value={handle} minLength={3} maxLength={28} required readOnly={locked} disabled={pending}
+          aria-describedby="username-timing" autoCapitalize="none" spellCheck={false}
+          onChange={(event) => { setHandle(event.target.value); setMessage(''); }} /></label>
+        <button className="button button-accent" type="submit"
+          disabled={pending || locked || !handle.trim() || handle.trim() === account.handle}>Save</button>
       </div>
-      {message && <p className={error ? 'form-error' : 'muted'} role={error ? 'alert' : 'status'}>{message}</p>}
-      {account.loginId && <SignInId value={account.loginId} />}
-      <div className="comment-form-actions">
-        <a className="button" href={profilePath(account.id)} onClick={onClose}>View public profile</a>
-        <button className="button" type="button" onClick={onSignOut}>Sign out</button>
-      </div>
+      <p className="muted" id="username-timing">{locked ? `Next change ${label}` : 'Change your username once every 30 days.'}</p>
     </form>
-  </Modal>;
+    {message && <p className={error ? 'form-error' : 'muted'} role={error ? 'alert' : 'status'}>{message}</p>}
+    {account.loginId && <details className="profile-login-id">
+      <summary>Private sign-in ID</summary>
+      <div className="composer-form"><SignInId value={account.loginId} /></div>
+    </details>}
+    <button className="button profile-sign-out" type="button" disabled={pending} onClick={async () => {
+      setPending(true);
+      try { await onSignOut(); } finally { setPending(false); }
+    }}><LogOut size={16} aria-hidden="true" /> Sign out</button>
+  </section>;
 }

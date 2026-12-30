@@ -3,6 +3,19 @@ import { Upload } from 'lucide-react';
 import { ApiError, type Community, type Post, request, send } from './community';
 import { Modal } from './Modal';
 
+const uploadTypes: Record<string, string> = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp',
+  mp4: 'video/mp4', webm: 'video/webm',
+};
+
+async function uploadMode() {
+  try { return (await request<{ mode: 'r2' | 'disabled' | 'local' }>('/api/uploads/config')).mode; }
+  catch (error) {
+    if (error instanceof ApiError && error.status === 404) return 'local';
+    throw error;
+  }
+}
+
 export function Composer({ communities, defaultCommunity, asAdmin, onPublished, onClose, onAuthRequired, platform }: {
   communities: Community[];
   defaultCommunity?: string;
@@ -18,6 +31,7 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
   const [posting, setPosting] = useState(false);
   const [queued, setQueued] = useState<string | null>(null);
   const active = useRef(true);
+  const remote = useRef<{ file: File; id: string; type: string } | null>(null);
   const isVideo = file?.type.startsWith('video/') || /\.(mp4|webm)$/i.test(file?.name ?? '');
 
   useEffect(() => {
@@ -49,6 +63,30 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
       if (!id) {
         if (!file) return;
         const form = new FormData(event.currentTarget);
+        const mode = platform || asAdmin ? await uploadMode() : 'local';
+        if (mode === 'disabled') throw new Error('Uploads are unavailable on this deployment.');
+        if (mode === 'r2') {
+          let staged = remote.current;
+          if (staged?.file !== file) {
+            const type = uploadTypes[file.name.split('.').pop()?.toLowerCase() ?? ''];
+            if (!type) throw new Error('Use a supported image or video file.');
+            const { id, uploadUrl, headers } = await send<{ id: string; uploadUrl: string; headers: Record<string, string> }>(
+              '/api/uploads/r2/start', 'POST', { type, size: file.size, asAdmin: Boolean(asAdmin) });
+            const uploaded = await fetch(uploadUrl, {
+              method: 'PUT', headers, body: file, credentials: 'omit', referrerPolicy: 'no-referrer',
+            });
+            if (!uploaded.ok) throw new Error('Could not upload the file. Try again.');
+            staged = { file, id, type };
+            remote.current = staged;
+          }
+          if (!active.current) return;
+          const post = await send<Post>(`/api/uploads/r2/${staged.id}/finish`, 'POST', {
+            title: form.get('title'), community: form.get('community'), body: form.get('body'), alt: form.get('alt'),
+            type: staged.type, asAdmin: Boolean(asAdmin),
+          });
+          if (active.current) onPublished(post);
+          return;
+        }
         form.set('media', file);
         const result = await send<Post | { id: string; status: 'queued' }>(asAdmin ? '/api/admin/posts' : '/api/posts', 'POST', form);
         if (!active.current) return;
@@ -77,6 +115,7 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
       if (active.current) setError('Processing is still underway. Check again here or look in your community’s New feed later.');
     } catch (reason) {
       if (active.current) {
+        if (reason instanceof ApiError && (reason.status === 409 || reason.status === 415)) remote.current = null;
         if (reason instanceof ApiError && reason.status === 401 && onAuthRequired) onAuthRequired();
         else setError((reason as Error).message);
       }
@@ -101,7 +140,7 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
           <span className="upload-heading"><Upload size={18} aria-hidden="true" /> Image or video</span>
           <input type="file" name="media" accept=".jpg,.jpeg,.png,.gif,.webp,.mp4,.webm" required
             onChange={(event) => { setError(''); setFile(event.currentTarget.files?.[0] ?? null); }} />
-          <span className="muted">JPG, PNG, GIF, WebP, MP4, or WebM. Up to 25 MB.{platform && ' Clips show the first 60 seconds and GIFs the first 15.'}</span>
+          <span className="muted">JPG, PNG, GIF, WebP, MP4, or WebM. Up to 25 MB.</span>
         </label>
         {preview && (
           <div className="upload-preview">

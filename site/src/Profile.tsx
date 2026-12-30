@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { postPath, profilePath, request, timeAgo } from './community';
+import { type Account, postPath, profilePath, request, timeAgo } from './community';
+import { AccountSettings } from './Account';
 
 interface Profile {
   id: string;
@@ -16,7 +17,13 @@ export function AuthorName({ name, id }: { name: string; id?: string | null }) {
   return id ? <a className="author-link" href={profilePath(id)}>{name}</a> : name;
 }
 
-export function ProfilePage({ id, refreshToken }: { id: string; refreshToken: number }) {
+export function ProfilePage({ id, refreshToken, account, onAccount, onSignOut }: {
+  id: string;
+  refreshToken: number;
+  account: Account | null;
+  onAccount: (account: Account) => void;
+  onSignOut: () => Promise<void>;
+}) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -29,6 +36,9 @@ export function ProfilePage({ id, refreshToken }: { id: string; refreshToken: nu
     return () => controller.abort();
   }, [id, attempt, refreshToken]);
 
+  const owner = account?.id === id ? account : null;
+  const handle = owner?.handle ?? profile?.handle;
+
   return <main className="feed" id="feed">
     <a className="button back-to-feed" href="/"><ArrowLeft size={17} aria-hidden="true" /> Back to feed</a>
     {error && <div className="empty" role="alert"><p>{error}</p>
@@ -36,11 +46,17 @@ export function ProfilePage({ id, refreshToken }: { id: string; refreshToken: nu
     {!profile && !error && <p className="empty" role="status">Loading profile…</p>}
     {profile && <>
       <header className="profile-header post">
-        <span className="profile-avatar" aria-hidden="true">{avatars[parseInt(profile.id.slice(0, 4), 16) % avatars.length]}</span>
-        <div><h1 className="post-page-title">{profile.handle}</h1>
-          <p className="muted">{profile.stats.posts} posts · {profile.stats.comments} comments · {profile.stats.moxies} Moxies</p>
+        <div className="profile-identity">
+          <span className="profile-avatar" aria-hidden="true">{avatars[parseInt(profile.id.slice(0, 4), 16) % avatars.length]}</span>
+          <h1 className="post-page-title" title={handle}>{handle}</h1>
         </div>
+        <dl className="profile-stats">
+          <div><dt>Posts</dt><dd>{profile.stats.posts}</dd></div>
+          <div><dt>Comments</dt><dd>{profile.stats.comments}</dd></div>
+          <div><dt>Moxies</dt><dd>{profile.stats.moxies}</dd></div>
+        </dl>
       </header>
+      {owner && <AccountSettings key={owner.id} account={owner} onAccount={onAccount} onSignOut={onSignOut} />}
       <section className="post profile-section" aria-labelledby="profile-posts">
         <h2 id="profile-posts">Recent posts</h2>
         {profile.posts.length === 0 && <p className="muted">No public posts yet.</p>}

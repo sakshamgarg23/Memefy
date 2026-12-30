@@ -56,7 +56,7 @@ pnpm test:db
 pnpm start:api
 ```
 
-The API defaults to `http://127.0.0.1:4000`. Adjust the URL to match your local PostgreSQL installation. The existing site can still start with `npm run dev:site` and keeps its local `.memeify-data/` data. Use the Compose gateway to serve the two APIs under one origin.
+The API defaults to `http://127.0.0.1:4000`. Adjust the database URL to match your local PostgreSQL installation. Use `npm run dev` for hot reload with PostgreSQL, or `npm run dev:legacy` to open the SQLite site and its existing `.memeify-data/` library.
 
 Generate a schema revision with `pnpm --filter @memeify/database run generate --name <revision>`. Review the emitted SQL and commit its Drizzle metadata together. The migrator runs as a separate job and uses a session advisory lock and Drizzle's applied-migration journal.
 

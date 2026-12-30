@@ -268,6 +268,13 @@ test('anonymous accounts reserve names atomically and retain public activity aft
     write('PUT', settings, { handle: newHandle.toUpperCase() }, otherCookie),
   ]);
   assert.deepEqual(renames.map(({ statusCode }) => statusCode).sort(), [200, 409]);
+  const winnerIndex = renames.findIndex(({ statusCode }) => statusCode === 200);
+  const winningRename = renames[winnerIndex].json().account;
+  assert.ok(winningRename.usernameChangeAfter > Date.now());
+  const blocked = await write('PUT', settings, { handle: finalHandle }, registrations.map(cookieFor)[winnerIndex]);
+  assert.equal(blocked.statusCode, 409, blocked.body);
+  assert.match(blocked.json().error, /once every 30 days/);
+  assert.equal((await database.pool.query('select key from username_pool where key=lower($1)', [finalHandle])).rowCount, 0);
   const ownerHandle = renames[0].statusCode === 200 ? newHandle : first.handle;
   const profile = await app.inject(`/api/profiles/${first.id}`);
   assert.equal(profile.statusCode, 200, profile.body);
@@ -278,6 +285,7 @@ test('anonymous accounts reserve names atomically and retain public activity aft
   assert.equal((await app.inject(`/api/posts/${postId}`)).json().author, ownerHandle);
   assert.ok((await app.inject(commentsUrl)).json().every(({ author }) => author === ownerHandle));
 
+  await database.pool.query('update accounts set username_change_after=$1 where id=$2', [Date.now() - 1, first.id]);
   const renamed = await write('PUT', settings, { handle: finalHandle }, ownerCookie);
   assert.equal(renamed.statusCode, 200, renamed.body);
   const newOwner = renamed.json().account;

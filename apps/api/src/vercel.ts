@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { openPlatformDatabase } from '../../../packages/database/dist/index.js';
 import { buildApi } from './app.js';
 import { communityRoutes } from './community.js';
-import { loadConfig } from './config.js';
+import { loadConfig, r2Settings } from './config.js';
 import { brevoMailer } from './mailbox.js';
 import { managedAuth } from './neon-auth.js';
 
@@ -35,6 +35,7 @@ async function createApp() {
       secure: true,
       processMedia: false,
       uploadsAvailable: false,
+      r2: r2Settings(env),
       listCategories: database.listCategories,
       adminPassword: env.MEMEIFY_ADMIN_PASSWORD,
       mailer: brevoMailer(env.BREVO_SMTP_LOGIN, env.BREVO_SMTP_KEY, env.MEMEIFY_MAIL_FROM),

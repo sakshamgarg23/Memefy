@@ -9,8 +9,8 @@ import { contentTypes, detectMedia, sendFile } from '../../../site/server/media.
 import { digest, HttpError, identity, parse, uuid } from './identity.js';
 import type { managedAuth } from './neon-auth.js';
 import { feedFields, postFields, postId, posts, type Pool } from './posts.js';
+import { r2Storage, uploadExtensions, uploadLimit, uploadTypes } from './r2.js';
 
-const uploadLimit = 25 * 1024 * 1024;
 const crawler = /bot\b|crawler|spider|headless|lighthouse|^curl\/|^wget\/|^undici/i;
 const unconfirmed = 'Page load without a browser check-in';
 const uploadName = /^[a-f0-9-]{36}\.(?:jpg|png|gif|webp|mp4|webm)$/;
@@ -24,6 +24,7 @@ interface Options {
   secure: boolean;
   processMedia: boolean;
   uploadsAvailable?: boolean;
+  r2?: Parameters<typeof r2Storage>[0];
   adminPassword?: string;
   klipyAppKey?: string | (() => string | null);
   listCategories: () => Promise<{ id: string; name: string; description: string }[]>;
@@ -33,6 +34,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
   const { pool, secure } = options;
   const auth = identity(pool, secure, options.adminPassword, options.mailer, options.managed);
   const store = posts(pool);
+  const r2 = options.r2 && r2Storage(options.r2);
   const uploads = join(options.dataDir, 'uploads');
   const gifAppKey = () => typeof options.klipyAppKey === 'function' ? options.klipyAppKey() : options.klipyAppKey;
   let uploading = 0;
@@ -71,6 +73,9 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     ...(options.managed ? { authenticationProvider: 'neon' } : {}),
   }));
   app.get('/api/klipy/config', async () => ({ appKey: gifAppKey() || null }));
+  app.get('/api/uploads/config', async () => ({
+    mode: r2 ? 'r2' : options.uploadsAvailable === false ? 'disabled' : 'local',
+  }));
   if (options.managed) {
     const { proxy } = options.managed;
     app.route({
@@ -117,7 +122,6 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     const account = await auth.requireAccount(request);
     await auth.limit(reply, `username-change:${account.id}`, 5, 3600_000);
     const { handle } = parse(z.object({ handle: z.string().trim().max(100) }), request.body);
-    if (handle === account.handle) return { account: await auth.session(request) };
     const result = await auth.rename(account.id, handle);
     publicFeed.clear();
     return result;
@@ -253,6 +257,67 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     const post = job.status === 'ready' ? await store.find(id, account?.id ?? auth.visitor(request, reply)) : undefined;
     return { status: job.status, post };
   });
+
+  if (r2) {
+    const cloudFile = z.object({ type: z.enum(uploadTypes), asAdmin: z.boolean().default(false) });
+    async function uploadAuthor(request: FastifyRequest, asAdmin: boolean) {
+      if (asAdmin) {
+        await auth.requireAdmin(request);
+        return { id: null, handle: 'Memeify', key: 'operator' };
+      }
+      const account = await auth.session(request);
+      if (!account?.id || !account.handle) throw new HttpError(401, 'Sign in to publish a meme.');
+      if (!account.verified) throw new HttpError(403, 'Verify your email to publish a meme.');
+      return { id: account.id, handle: account.handle, key: account.id };
+    }
+
+    app.post('/api/uploads/r2/start', async (request, reply) => {
+      const { type, size, asAdmin } = parse(cloudFile.extend({ size: z.number().int().min(13) }), request.body);
+      if (size > uploadLimit) throw new HttpError(413, 'Choose a file up to 25 MB.');
+      const author = await uploadAuthor(request, asAdmin);
+      await auth.limit(reply, 'upload:r2:ip:' + digest(request.ip), 40, 3600_000);
+      await auth.limit(reply, 'upload:' + author.key, 8, 3600_000);
+      const id = randomUUID();
+      return { id, ...await r2.upload(author.key, `${id}.${uploadExtensions[type]}`, type, size) };
+    });
+
+    app.post('/api/uploads/r2/:id/finish', async (request, reply) => {
+      const { id } = parse(z.object({ id: uuid }), request.params);
+      const { type, asAdmin, title, community, body, alt } = parse(postFields.extend(cloudFile.shape), request.body);
+      const author = await uploadAuthor(request, asAdmin);
+      const name = `${id}.${uploadExtensions[type]}`;
+      const media = '/api/media/r2/' + name;
+      await auth.limit(reply, 'upload:r2:finish:' + author.key, 24, 600_000);
+      const existing = () => pool.query(
+        'select 1 from posts where id=$1 and author_account is not distinct from $2 and media=$3',
+        [id, author.id, media]);
+      if ((await existing()).rowCount) return store.find(id, author.id);
+      const category = await pool.query('select 1 from categories where id=$1', [community]);
+      if (!category.rowCount) throw new HttpError(400, 'Choose a community.');
+      const kind = await r2.publish(author.key, name, type);
+      try {
+        const inserted = await pool.query(`
+          insert into posts(id,title,community,author,body,kind,media,alt,tags,created_at,published,author_account)
+          values($1,$2,$3,$4,$5,$6,$7,$8,'',$9,true,$10) on conflict(id) do nothing returning id`,
+        [id, title, community, author.handle, body, kind, media, alt || title, Date.now(), author.id]);
+        if (!inserted.rowCount && !(await existing()).rowCount) throw new HttpError(409, 'This upload is unavailable.');
+        publicFeed.clear();
+        return reply.code(inserted.rowCount ? 201 : 200).send(await store.find(id, author.id));
+      } catch (error) {
+        if ((error as { code?: string })?.code === '23503') throw new HttpError(400, 'Choose a community.');
+        throw error;
+      }
+    });
+
+    app.get('/api/media/r2/:name', { exposeHeadRoute: true }, async (request, reply) => {
+      const { name } = parse(z.object({ name: z.string().regex(uploadName) }), request.params);
+      const { download } = parse(z.object({ download: z.literal('1').optional() }), request.query);
+      const { rowCount } = await pool.query('select 1 from posts where (media=$1 or poster=$1) and hidden_at is null and published',
+        ['/api/media/r2/' + name]);
+      if (!rowCount) throw new HttpError(404, 'Media not found.');
+      return reply.header('Referrer-Policy', 'no-referrer').redirect(await r2.download(name, request.method === 'HEAD', download === '1'));
+    });
+  }
 
   function upload(admin: boolean) {
     const authors = new WeakMap<FastifyRequest, { id: string; handle: string }>();

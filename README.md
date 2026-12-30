@@ -4,12 +4,12 @@ See it. Meme it. Share it.
 
 ## Run
 
-    npm install
-    npm run dev          # local SQLite preview with guest browsing and admin publishing
+    pnpm install --frozen-lockfile
+    npm run dev          # local site, Fastify API, and PostgreSQL with file watching
     npm run build        # typecheck and build the website into dist-site/
     npm run preview      # preview the built website
 
-Use Node.js 22.13 or newer. The PostgreSQL platform runs with the Compose setup below.
+Use Node.js 22.15 or newer. With Docker Desktop running, `npm run dev` starts PostgreSQL, applies migrations, and serves the app at `http://localhost:5173`. The startup terminal shows local email verification codes. [Local development and database options](docs/local-launch.md)
 
 ## Meme community website
 

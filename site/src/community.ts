@@ -25,7 +25,13 @@ export interface Post {
   saved?: boolean;
 }
 
-export interface Account { id: string; handle: string; loginId: string | null; verified: boolean }
+export interface Account {
+  id: string;
+  handle: string;
+  loginId: string | null;
+  verified: boolean;
+  usernameChangeAfter: number | null;
+}
 
 export interface Comment {
   id: string;

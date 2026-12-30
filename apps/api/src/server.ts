@@ -2,7 +2,7 @@ import { openPlatformDatabase } from '@memeify/database';
 import { fileURLToPath } from 'node:url';
 import { readKlipyAppKey } from '../../../site/server/klipy.mjs';
 import { buildApi } from './app.js';
-import { loadConfig } from './config.js';
+import { loadConfig, r2Settings } from './config.js';
 import { brevoMailer } from './mailbox.js';
 import { managedAuth } from './neon-auth.js';
 import { communityRoutes } from './community.js';
@@ -56,11 +56,17 @@ try {
   const dataDir = env.MEMEIFY_DATA_DIR ?? fileURLToPath(new URL('../../../.memeify-data/', import.meta.url));
   const webDir = env.MEMEIFY_WEB_DIR ?? fileURLToPath(new URL('../../web/dist/', import.meta.url));
   const password = await operatorPassword(dataDir, env.MEMEIFY_ADMIN_PASSWORD);
+  const printVerificationCodes = process.env.NODE_ENV === 'development' &&
+    process.env.MEMEIFY_DEV_PRINT_CODES === '1' && env.HOST === '127.0.0.1';
+  const mailer = printVerificationCodes
+    ? async (_email: string, code: string) => { console.log(`[local dev] Email verification code: ${code}`); }
+    : brevoMailer(env.BREVO_SMTP_LOGIN, env.BREVO_SMTP_KEY, env.MEMEIFY_MAIL_FROM);
   await app.register(async (scope) => {
     const pageView = communityRoutes(scope, {
       pool: database.pool, dataDir, secure: env.MEMEIFY_SECURE_COOKIES === '1',
       processMedia: env.MEMEIFY_PROCESS_MEDIA === '1',
-      mailer: brevoMailer(env.BREVO_SMTP_LOGIN, env.BREVO_SMTP_KEY, env.MEMEIFY_MAIL_FROM),
+      r2: r2Settings(env),
+      mailer,
       managed: managedAuth(env.NEON_AUTH_BASE_URL, env.NEON_AUTH_ORIGIN),
       klipyAppKey: readKlipyAppKey,
       adminPassword: password, listCategories: database.listCategories,

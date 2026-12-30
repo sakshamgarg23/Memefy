@@ -58,24 +58,31 @@ function PostToolbar({ post, actions, onOpen }: {
 }) {
   return (
     <div className="post-actions">
-      <button className="action-button moxie-action" type="button" aria-label={post.vote === 1 ? 'Remove your moxie' : 'Give a moxie'}
-        aria-pressed={post.vote === 1} disabled={actions.voting} onClick={() => actions.onVote(post, post.vote === 1 ? 0 : 1)}>
-        <Heart size={17} aria-hidden="true" /> <span>{post.score} Moxies</span>
-      </button>
-      <a className="action-button" href={onOpen ? `${postPath(post.id)}#comments` : '#comments'} aria-label={`Comments on ${post.title}`} onClick={onOpen}>
-        <MessageCircle size={17} aria-hidden="true" /> <span>{post.commentCount} Comments</span>
-      </a>
-      <button className="action-button save-action" type="button" aria-pressed={actions.saved}
-        aria-label={actions.saved ? 'Remove saved post' : 'Save post'} onClick={() => actions.onSave(post)}>
-        <Bookmark size={17} aria-hidden="true" />
-        <span>{actions.saved ? 'Saved' : 'Save'}</span>
-      </button>
-      <button className="action-button" type="button" onClick={() => actions.onShare(post)}>
-        <Share2 size={17} aria-hidden="true" /> <span>Share</span>
-      </button>
-      {!onOpen && (
-        <a className="action-button" href={post.media} download aria-label="Download meme"><Download size={17} aria-hidden="true" /><span>Download</span></a>
-      )}
+      <div className="post-actions-group">
+        <button className="action-button moxie-action" type="button"
+          aria-label={`${post.vote === 1 ? 'Remove your Moxie' : 'Give a Moxie'} (${post.score} total)`}
+          aria-pressed={post.vote === 1} disabled={actions.voting} onClick={() => actions.onVote(post, post.vote === 1 ? 0 : 1)}>
+          <Heart size={19} aria-hidden="true" /> <span>{post.score} Moxies</span>
+        </button>
+        <a className="action-button" href={onOpen ? `${postPath(post.id)}#comments` : '#comments'}
+          aria-label={`Comments on ${post.title} (${post.commentCount} total)`} onClick={onOpen}>
+          <MessageCircle size={19} aria-hidden="true" /> <span>{post.commentCount} Comments</span>
+        </a>
+      </div>
+      <div className="post-actions-group">
+        {!onOpen && (
+          <a className="action-button" href={post.media.startsWith('/api/media/r2/') ? post.media + '?download=1' : post.media}
+            download aria-label="Download meme"><Download size={19} aria-hidden="true" /><span>Download</span></a>
+        )}
+        <button className="action-button" type="button" aria-label="Share post" onClick={() => actions.onShare(post)}>
+          <Share2 size={19} aria-hidden="true" /> <span>Share</span>
+        </button>
+        <button className="action-button save-action" type="button" aria-pressed={actions.saved}
+          aria-label={actions.saved ? 'Remove saved post' : 'Save post'} onClick={() => actions.onSave(post)}>
+          <Bookmark size={19} aria-hidden="true" />
+          <span>{actions.saved ? 'Saved' : 'Save'}</span>
+        </button>
+      </div>
     </div>
   );
 }

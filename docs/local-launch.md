@@ -1,6 +1,14 @@
 # Memeify local launch
 
-## Run the site
+## Develop locally
+
+With Docker Desktop running, use `pnpm install --frozen-lockfile` once and `npm run dev` to start the app at `http://localhost:5173`. This starts PostgreSQL, applies migrations, and watches React, the Fastify API, and the database package for code changes. Restart `npm run dev` after adding a database migration.
+
+Sign up with a test email address and use the verification code printed in the startup terminal. Local uploads are stored in the ignored `.memeify-data/dev` directory. To use an existing local PostgreSQL server, set `MEMEIFY_DEV_DATABASE_URL` in `.env.development.local`. Use `npm run dev -- --host` to test on a phone on the same private network and open the Network URL shown by Vite.
+
+For the hosted Google OAuth flow and R2 integration, use a configured Preview. Everyday changes to the feed, profiles, uploads, moderation, and leaderboard can be checked locally.
+
+## Run the production-style stack locally
 
 Use Docker Compose v2 from the repository root.
 
@@ -13,7 +21,7 @@ Open `http://127.0.0.1:8080` for the feed and `http://127.0.0.1:8080/admin` for 
 
 For native development, install Node.js 22.13 or newer, pnpm 11.24, PostgreSQL, and FFmpeg. Set `DATABASE_URL` to a writable local database. Run `pnpm install --frozen-lockfile`, `pnpm build:platform`, and `pnpm db:migrate`. Start `pnpm start:api` with `MEMEIFY_PROCESS_MEDIA=1` and start `pnpm start:worker` in a second shell with the same database and data directory. The API defaults to `http://127.0.0.1:4000`. Set `MEMEIFY_FFMPEG_PATH` if FFmpeg is unavailable on `PATH`.
 
-The older SQLite preview is available through `npm run dev:site` for guest browsing and admin publishing. Use PostgreSQL for visitor accounts and participation. Keep a copy of the preview's `.memeify-data` directory for the import. [Anonymous accounts and local setup](anonymous-identity.md)
+The older SQLite site is available through `npm run dev:legacy` for guest browsing and admin publishing. Keep a copy of its `.memeify-data` directory for the import. [Anonymous accounts and local setup](anonymous-identity.md)
 
 For Neon, set `DATABASE_URL` to the pooled URL and `DATABASE_URL_UNPOOLED` to the direct URL in the ignored root `.env`. At the project root, run `pnpm build:platform`, `pnpm db:migrate`, and `pnpm start:api`. The API uses the pooler and migrations use the direct connection for the session advisory lock. If the URLs are exported in the shell, they take precedence over `.env`. [Neon connection pooling](https://neon.com/docs/connect/connection-pooling)
 

@@ -57,6 +57,13 @@
       "when": 1798573666696,
       "tag": "0007_managed_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798616634075,
+      "tag": "0008_username_cooldown",
+      "breakpoints": true
     }
   ]
 }
