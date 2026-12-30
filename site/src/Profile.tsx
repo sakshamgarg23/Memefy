@@ -1,16 +1,32 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowLeft, ChevronRight, Image, Play, Settings, Trophy } from 'lucide-react';
 import { type Account, postPath, profilePath, request, timeAgo } from './community';
 import { AccountSettings } from './Account';
 import { ProfileAvatar } from './ProfileAvatar';
+import './profile.css';
 
 interface Profile {
   id: string;
   handle: string;
   avatarId: string;
+  weeklyRank?: number | null;
   stats: { posts: number; moxies: number; comments: number };
-  posts: { id: string; title: string; preview: string | null; alt: string; score: number }[];
+  posts: { id: string; title: string; kind: 'image' | 'video'; preview: string | null; score: number }[];
   comments: { id: string; post: string; title: string; body: string; hasGif: boolean; createdAt: number }[];
+}
+
+const tabs = ['Posts', 'Comments'] as const;
+type ProfileTab = typeof tabs[number];
+
+function PostPreview({ post }: { post: Profile['posts'][number] }) {
+  const [failed, setFailed] = useState(false);
+  const video = post.kind === 'video';
+  return <span className="profile-post-preview" aria-hidden="true">
+    {post.preview && !failed
+      ? <img src={post.preview} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+      : video ? <Play size={23} /> : <Image size={23} />}
+    {video && post.preview && !failed && <span className="profile-post-play"><Play size={13} fill="currentColor" /></span>}
+  </span>;
 }
 
 export function AuthorName({ name, id }: { name: string; id?: string | null }) {
@@ -27,6 +43,13 @@ export function ProfilePage({ id, refreshToken, account, onAccount, onSignOut }:
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [activeTab, setActiveTab] = useState<ProfileTab>('Posts');
+  const [settingsOpen, setSettingsOpen] = useState(() => new URLSearchParams(location.search).get('settings') === '1');
+  const tabId = useId();
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const owner = account?.id === id ? account : null;
+  const isOwner = Boolean(owner);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -34,48 +57,100 @@ export function ProfilePage({ id, refreshToken, account, onAccount, onSignOut }:
       .then((data) => { if (!controller.signal.aborted) { setProfile(data); setError(''); } })
       .catch((reason: Error) => { if (!controller.signal.aborted) setError(reason.message); });
     return () => controller.abort();
-  }, [id, attempt, refreshToken]);
+  }, [id, isOwner, attempt, refreshToken]);
 
-  const owner = account?.id === id ? account : null;
+  function toggleSettings(open: boolean) {
+    const url = new URL(location.href);
+    if (open) url.searchParams.set('settings', '1');
+    else url.searchParams.delete('settings');
+    history.replaceState(history.state, '', url);
+    setSettingsOpen(open);
+    window.scrollTo(0, 0);
+    window.requestAnimationFrame(() => (open ? backButton : settingsButton).current?.focus({ preventScroll: true }));
+  }
+
+  function moveTab(event: KeyboardEvent<HTMLButtonElement>) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[1] : activeTab === tabs[0] ? tabs[1] : tabs[0];
+    setActiveTab(next);
+    document.getElementById(`${tabId}-${next}`)?.focus();
+  }
+
+  if (owner && settingsOpen) return <main className="profile-page" id="feed">
+    <div className="profile-toolbar">
+      <button ref={backButton} className="profile-toolbar-button" type="button" onClick={() => toggleSettings(false)}>
+        <ArrowLeft size={19} aria-hidden="true" /> Back to profile
+      </button>
+    </div>
+    <AccountSettings key={owner.id} account={owner} onAccount={onAccount} onSignOut={onSignOut} />
+  </main>;
+
   const handle = owner?.handle ?? profile?.handle;
-
-  return <main className="feed" id="feed">
-    <a className="button back-to-feed" href="/"><ArrowLeft size={17} aria-hidden="true" /> Back to feed</a>
+  return <main className="profile-page" id="feed">
+    <header className="profile-toolbar">
+      <div className="profile-heading">
+        <a className="profile-home" href="/" aria-label="Memeify home">
+          <img src="/memeify-cat.webp" width={36} height={36} alt="" />
+        </a>
+        <span>{isOwner ? 'Your profile' : 'Profile'}</span>
+      </div>
+      {owner && <button ref={settingsButton} className="profile-toolbar-button" type="button" onClick={() => toggleSettings(true)}>
+        <Settings size={19} aria-hidden="true" /> Settings
+      </button>}
+    </header>
     {error && <div className="empty" role="alert"><p>{error}</p>
       <button type="button" className="button" onClick={() => { setError(''); setAttempt((n) => n + 1); }}>Retry</button></div>}
     {!profile && !error && <p className="empty" role="status">Loading profile…</p>}
     {profile && <>
-      <header className="profile-header post">
-        <div className="profile-identity">
-          <ProfileAvatar id={profile.avatarId} />
-          <h1 className="post-page-title" title={handle}>{handle}</h1>
+      <div className="profile-identity" data-enter>
+        <ProfileAvatar id={profile.avatarId} />
+        <div className="profile-details">
+          <h1 title={handle}>@{handle}</h1>
+          <dl className="profile-stats">
+            <div><dt>Posts</dt><dd>{profile.stats.posts.toLocaleString()}</dd></div>
+            <div><dt>Moxies</dt><dd>{profile.stats.moxies.toLocaleString()}</dd></div>
+            <div><dt>Comments</dt><dd>{profile.stats.comments.toLocaleString()}</dd></div>
+          </dl>
         </div>
-        <dl className="profile-stats">
-          <div><dt>Posts</dt><dd>{profile.stats.posts}</dd></div>
-          <div><dt>Comments</dt><dd>{profile.stats.comments}</dd></div>
-          <div><dt>Moxies</dt><dd>{profile.stats.moxies}</dd></div>
-        </dl>
-      </header>
-      {owner && <AccountSettings key={owner.id} account={owner} onAccount={onAccount} onSignOut={onSignOut} />}
-      <section className="post profile-section" aria-labelledby="profile-posts">
-        <h2 id="profile-posts">Recent posts</h2>
-        {profile.posts.length === 0 && <p className="muted">No public posts yet.</p>}
-        <ul className="profile-list">{profile.posts.map((post) => <li key={post.id}>
-          <a href={postPath(post.id)}>
-            {post.preview && <img src={post.preview} alt="" loading="lazy" />}
-            <span>{post.title}<small>{post.score} Moxies</small></span>
-          </a>
-        </li>)}</ul>
-      </section>
-      <section className="post profile-section" aria-labelledby="profile-comments">
-        <h2 id="profile-comments">Recent comments</h2>
-        {profile.comments.length === 0 && <p className="muted">No public comments yet.</p>}
-        <ul className="comment-list">{profile.comments.map((comment) => <li key={comment.id}>
-          <a href={`${postPath(comment.post)}#comment-${comment.id}`}>{comment.title}</a>
-          <p>{comment.body || (comment.hasGif ? 'GIF reply' : '')}</p>
-          <span>{timeAgo(comment.createdAt)}</span>
-        </li>)}</ul>
-      </section>
+      </div>
+      {owner && <a className="profile-leaderboard" href="/leaderboard">
+        <Trophy className="profile-trophy" size={22} aria-hidden="true" />
+        <strong>Leaderboard</strong>
+        {profile.weeklyRank != null && <span>#{profile.weeklyRank} this week</span>}
+        <ChevronRight className="profile-leaderboard-arrow" size={19} aria-hidden="true" />
+      </a>}
+      <div className="profile-tabs" role="tablist" aria-label="Profile activity">
+        {tabs.map(tab => <button key={tab} type="button" role="tab" id={`${tabId}-${tab}`}
+          aria-controls={`${tabId}-panel-${tab}`} aria-selected={tab === activeTab} tabIndex={tab === activeTab ? 0 : -1}
+          onClick={() => setActiveTab(tab)} onKeyDown={moveTab}>{tab}</button>)}
+      </div>
+      <div className="profile-panel" role="tabpanel" id={`${tabId}-panel-Posts`} aria-labelledby={`${tabId}-Posts`}
+        tabIndex={0} hidden={activeTab !== 'Posts'}>
+        {activeTab === 'Posts' && (profile.posts.length === 0
+          ? <p className="profile-empty">No public posts yet.</p>
+          : <ul className="profile-posts">{profile.posts.map(post => <li key={post.id}>
+            <a href={postPath(post.id)}>
+              <PostPreview key={post.preview} post={post} />
+              <span className="profile-post-label">
+                <strong>{post.title}</strong>
+                <span>{post.score.toLocaleString()} {post.score === 1 ? 'Moxie' : 'Moxies'}</span>
+              </span>
+            </a>
+          </li>)}</ul>)}
+      </div>
+      <div className="profile-panel" role="tabpanel" id={`${tabId}-panel-Comments`} aria-labelledby={`${tabId}-Comments`}
+        tabIndex={0} hidden={activeTab !== 'Comments'}>
+        {activeTab === 'Comments' && (profile.comments.length === 0
+          ? <p className="profile-empty">No public comments yet.</p>
+          : <ul className="profile-comments">{profile.comments.map(comment => <li key={comment.id}>
+            <a href={`${postPath(comment.post)}#comment-${comment.id}`}>
+              <strong>{comment.title}</strong>
+              <p>{comment.body || (comment.hasGif ? 'GIF reply' : '')}</p>
+              <span>{timeAgo(comment.createdAt)}</span>
+            </a>
+          </li>)}</ul>)}
+      </div>
     </>}
   </main>;
 }

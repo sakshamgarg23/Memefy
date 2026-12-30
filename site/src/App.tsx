@@ -499,8 +499,8 @@ export function App() {
     else canParticipate(mobile ? showProfile : undefined);
   }
 
-  function showProfile(owner: Account) {
-    if (profileId !== owner.id) history.pushState(null, '', profilePath(owner.id));
+  function showProfile(owner: Account, settings = false) {
+    if (profileId !== owner.id) history.pushState(null, '', profilePath(owner.id) + (settings ? '?settings=1' : ''));
     setOpenId(null);
     setLinked(null);
     setProfileId(owner.id);
@@ -517,7 +517,7 @@ export function App() {
 
   return (
     <>
-      <header className="site-header">
+      {(!mobile || !profileId) && <header className="site-header">
         <div className="header-inner">
           <button type="button" className="brand" aria-label="Memeify home" onClick={() => changeView('home')}>
             <BrandLogo />
@@ -539,14 +539,15 @@ export function App() {
             onClick={() => changeView('leaderboard')}><Trophy size={25} aria-hidden="true" /></button>
             : <div className="header-actions">
             <ThemeToggle />
-            <button className="button account-button" type="button" onClick={openAccount}>
+            <button className="button account-button" type="button" onClick={openAccount}
+              aria-current={profileId && profileId === account?.id ? 'page' : undefined}>
               {account ? 'Account' : 'Sign in'}
             </button>
             <button type="button" className="button button-accent new-post" disabled={communities.length === 0}
               onClick={createPost}><Plus size={19} aria-hidden="true" /> Create post</button>
           </div>}
         </div>
-      </header>
+      </header>}
 
       <div className="layout">
         <aside className="sidebar">
@@ -562,7 +563,7 @@ export function App() {
           <nav aria-label="Browse Memeify">
             <div className="nav-group">
               {!mobile && NAV.map(({ id, title: name, icon: Icon }) => (
-                <button type="button" key={id} aria-current={view === id ? 'page' : undefined} onClick={() => changeView(id)}>
+                <button type="button" key={id} aria-current={!profileId && view === id ? 'page' : undefined} onClick={() => changeView(id)}>
                   <Icon size={19} aria-hidden="true" /> {name}
                 </button>
               ))}
@@ -572,7 +573,7 @@ export function App() {
               <div className="nav-group community-nav">
                 <h2>Communities</h2>
                 {communities.map((community) => (
-                  <button type="button" key={community.id} aria-current={activeCommunity?.id === community.id ? 'page' : undefined} onClick={() => changeCommunity(community.id)}>
+                  <button type="button" key={community.id} aria-current={!profileId && activeCommunity?.id === community.id ? 'page' : undefined} onClick={() => changeCommunity(community.id)}>
                     <CommunityIcon id={community.id} name={community.name} /> {community.name}
                   </button>
                 ))}
@@ -586,7 +587,7 @@ export function App() {
         </aside>
 
         {view === 'leaderboard' && !openId && !profileId ? <Leaderboard key={account?.id ?? 'guest'} account={account}
-          onAccount={openAccount} onCreate={createPost} /> : profileId ? <ProfilePage key={profileId} id={profileId}
+          onAccount={() => { if (account) showProfile(account, true); }} onCreate={createPost} /> : profileId ? <ProfilePage key={profileId} id={profileId}
             refreshToken={reload} account={account} onAccount={updateAccount} onSignOut={signOut} /> : openId ? <main className="feed" id="feed">
           <a className="button back-to-feed" href="/" onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -668,7 +669,7 @@ export function App() {
           </aside>
         )}
       </div>
-      {mobile && <nav className="mobile-dock" aria-label="Main navigation">
+      {mobile && <nav className={profileId ? 'mobile-dock mobile-dock-on-profile' : 'mobile-dock'} aria-label="Main navigation">
         {mobileNavigation.map(({ label, Icon, current, action, disabled }) => (
           <button type="button" key={label} aria-current={current ? 'page' : undefined} disabled={disabled} onClick={action}>
             <span className="mobile-dock-icon"><Icon size={22} aria-hidden="true" /></span>

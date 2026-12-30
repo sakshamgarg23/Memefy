@@ -129,9 +129,14 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
 
   app.get('/api/profiles/:id', async (request) => {
     const { id } = parse(z.object({ id: uuid }), request.params);
-    const { rows: [profile] } = await pool.query<{ id: string; handle: string; avatarId: string }>(
-      'select id,handle,avatar_id::text as "avatarId" from accounts where id=$1', [id]);
-    if (!profile) throw new HttpError(404, 'This profile is unavailable.');
+    const [viewer, { rows: [record] }] = await Promise.all([
+      auth.session(request),
+      pool.query<{ id: string; handle: string; avatarId: string; board_unlocked: boolean }>(
+        'select id,handle,avatar_id::text as "avatarId",board_unlocked from accounts where id=$1', [id]),
+    ]);
+    if (!record) throw new HttpError(404, 'This profile is unavailable.');
+    const { board_unlocked, ...profile } = record;
+    const owner = viewer?.id === id;
     const [recentPosts, recentComments, totals] = await Promise.all([
       pool.query(`select id,title,kind,(case when kind='image' then media else poster end) as preview,alt,score,
         created_at::float8 as "createdAt" from posts where author_account=$1 and published and hidden_at is null
@@ -139,11 +144,19 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
       pool.query(`select c.id,c.post,p.title,c.body,c.gif_slug is not null as "hasGif",c.created_at::float8 as "createdAt"
         from comments c join posts p on p.id=c.post and p.published and p.hidden_at is null where c.author_account=$1
         order by c.created_at desc,c.id desc limit 24`, [id]),
-      pool.query(`select count(*)::int as posts,coalesce(sum(score),0)::int as moxies,
+      pool.query<{ posts: number; moxies: number; comments: number; weeklyRank: number | null }>(`
+        select count(*)::int as posts,coalesce(sum(score),0)::int as moxies,
         (select count(*)::int from comments c join posts p on p.id=c.post and p.published and p.hidden_at is null
-          where c.author_account=$1) as comments from posts where author_account=$1 and published and hidden_at is null`, [id]),
+          where c.author_account=$1) as comments,
+        case when $2::boolean then (
+          select r.rank from (select date_trunc('week',now() at time zone 'Asia/Kolkata') as start) week
+          cross join lateral board_ranks(week.start at time zone 'Asia/Kolkata',
+            (week.start+interval '1 week') at time zone 'Asia/Kolkata') r where r.id=$1
+        ) end as "weeklyRank"
+        from posts where author_account=$1 and published and hidden_at is null`, [id, owner && board_unlocked]),
     ]);
-    return { ...profile, posts: recentPosts.rows, comments: recentComments.rows, stats: totals.rows[0] };
+    const { weeklyRank, ...stats } = totals.rows[0]!;
+    return { ...profile, posts: recentPosts.rows, comments: recentComments.rows, stats, ...(owner ? { weeklyRank } : {}) };
   });
 
   app.get('/api/posts', async (request) => {

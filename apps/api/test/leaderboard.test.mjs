@@ -44,6 +44,8 @@ test('one creator unlock, atomic reactions across posts, and private live standi
     assert.equal(res.statusCode,200,res.body);
     return res.json();
   };
+  const profile = async (viewer) => (await app.inject({ url: `/api/profiles/${creator}`,
+    headers: viewer == null ? {} : { cookie: 'memeify_session='+tokens[viewer] } })).json();
   const [a,b]=posts;
   const ok = async (...requests) => {
     for (const res of await Promise.all(requests)) assert.equal(res.statusCode,200,res.body);
@@ -54,6 +56,7 @@ test('one creator unlock, atomic reactions across posts, and private live standi
   await ok(...Array.from({length:5},(_,i)=>update(a,i+1,'vote',1)),
     ...Array.from({length:5},(_,i)=>update(b,i+1,'vote',1)));
   assert.equal((await board()).unlocked,false);
+  assert.equal((await profile(0)).weeklyRank,null);
   await ok(...Array.from({length:5},(_,i)=>update(a,i+6,'vote',1)),update(a,10,'vote',1));
   assert.equal((await board()).unlocked,true);
   assert.equal((await board()).mine,null);
@@ -61,6 +64,9 @@ test('one creator unlock, atomic reactions across posts, and private live standi
     update(a,1,'bookmark',true),update(a,2,'bookmark',true),update(a,1,'bookmark',true));
   const mine = (await board()).mine;
   assert.deepEqual([mine.points,mine.moxies,mine.saves],[8,4,2]);
+  assert.equal((await profile(0)).weeklyRank,mine.rank);
+  assert.ok(!('weeklyRank' in await profile(1)));
+  assert.ok(!('weeklyRank' in await profile()));
   await ok(update(a,1,'bookmark',false),update(b,1,'bookmark',false),update(a,1,'vote',0));
   assert.equal((await board()).mine.points,6);
   await ok(update(a,1,'bookmark',true),update(b,1,'bookmark',true),update(a,1,'vote',1),update(a,0,'bookmark',true));

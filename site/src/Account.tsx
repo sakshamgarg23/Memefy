@@ -120,8 +120,8 @@ export function AccountSettings({ account, onAccount, onSignOut }: {
     } finally { setPending(false); }
   }
 
-  return <section className="post profile-section profile-settings" aria-labelledby="profile-settings">
-    <h2 id="profile-settings">Account settings</h2>
+  return <section className="post profile-settings" aria-labelledby="profile-settings">
+    <h1 id="profile-settings">Account settings</h1>
     {!account.verified && <form className="composer-form" onSubmit={async (event) => {
       event.preventDefault();
       if (pending) return;
