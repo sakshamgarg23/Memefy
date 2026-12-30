@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { contentTypes, detectMedia, sendFile } from '../../../site/server/media.mjs';
 import { digest, HttpError, identity, parse, uuid } from './identity.js';
 import type { managedAuth } from './neon-auth.js';
-import { feedFields, postFields, postId, posts, type Pool } from './posts.js';
+import { feedFields, moderationFields, moderationFilters, postFields, postId, posts, type Pool } from './posts.js';
 import { r2Storage, uploadExtensions, uploadLimit, uploadTypes } from './r2.js';
 
 const crawler = /bot\b|crawler|spider|headless|lighthouse|^curl\/|^wget\/|^undici/i;
@@ -422,11 +422,12 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
   app.get('/api/admin/stats', async (request) => {
     await auth.requireAdmin(request);
     const asOf = Date.now();
-    const [{ rows }, communities] = await Promise.all([
+    const [{ rows }, communities, accountCount] = await Promise.all([
       pool.query<{ reason: string | null; total: number; online: number }>(`select reason,count(*)::int as total,
         count(*) filter(where seen_at >= $1)::int as online from presence where seen_at >= $2 group by reason`,
       [asOf - 120_000, asOf - 86_400_000]),
       options.listCategories(),
+      pool.query<{ total: number }>('select count(*)::float8 as total from accounts'),
     ]);
     const online = { visitor: 0, suspected: 0, unconfirmed: 0 };
     const lastDay = { ...online };
@@ -435,7 +436,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
       online[type] += row.online;
       lastDay[type] += row.total;
     }
-    return { asOf, online, lastDay, communities, processesUploads: options.processMedia,
+    return { asOf, registeredUsers: accountCount.rows[0]!.total, online, lastDay, communities, processesUploads: options.processMedia,
       signals: rows.filter((row) => row.reason && row.reason !== unconfirmed) };
   });
   app.get('/api/admin/reports', async (request) => {
@@ -444,10 +445,24 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
       from reports r join posts p on p.id=r.post where p.hidden_at is null group by p.id,p.title order by count desc,p.id limit 30`);
     return rows;
   });
+  app.get('/api/admin/posts', async (request) => {
+    await auth.requireAdmin(request);
+    return store.moderationList(parse(moderationFilters, request.query));
+  });
+  app.put('/api/admin/posts/:id/moderation', async (request) => {
+    await auth.requireAdmin(request);
+    const { id } = parse(params, request.params);
+    const { action } = parse(moderationFields, request.body);
+    const result = await store.moderate(id, action);
+    publicFeed.clear();
+    guestBoard = undefined;
+    return result;
+  });
   app.post('/api/admin/hide/:id', async (request) => {
     await auth.requireAdmin(request);
-    await pool.query('update posts set hidden_at=$2 where id=$1 and hidden_at is null', [parse(params, request.params).id, Date.now()]);
+    await store.moderate(parse(params, request.params).id, 'hide');
     publicFeed.clear();
+    guestBoard = undefined;
     return { ok: true };
   });
   return (request: FastifyRequest, reply: FastifyReply) => recordPresence(request, reply, false);

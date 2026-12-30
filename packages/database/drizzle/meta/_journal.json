@@ -71,6 +71,13 @@
       "when": 1798634893720,
       "tag": "0009_profile_avatars",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798636599986,
+      "tag": "0010_trending_moderation",
+      "breakpoints": true
     }
   ]
 }

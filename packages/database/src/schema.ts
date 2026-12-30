@@ -53,6 +53,7 @@ export const posts = pgTable('posts', {
   tags: text('tags').notNull(),
   createdAt: time('created_at').notNull(),
   hiddenAt: time('hidden_at'),
+  trendingExcludedAt: time('trending_excluded_at'),
   published: boolean('published').notNull().default(true),
   score: integer('score').notNull().default(0),
   commentCount: integer('comment_count').notNull().default(0),

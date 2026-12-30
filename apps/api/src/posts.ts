@@ -20,6 +20,14 @@ export const feedFields = z.object({
   q: z.string().trim().max(120).optional(),
   cursor: z.string().max(400).optional(),
 });
+export const moderationFilters = z.object({
+  view: z.enum(['all', 'trending', 'reported', 'hidden']).default('reported'),
+  q: z.string().trim().max(120).default(''),
+  offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+});
+export const moderationFields = z.object({
+  action: z.enum(['hide', 'restore', 'exclude-trending', 'allow-trending']),
+});
 
 type Feed = z.infer<typeof feedFields>;
 interface PostRow {
@@ -32,6 +40,10 @@ const pageSize = 20;
 const cursorFields = z.tuple([z.number().int(), z.number().int().nonnegative(), postId]);
 const trendCursorFields = z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative(), postId, z.number().int().nonnegative()]);
 const searchVector = "to_tsvector('simple', p.title || ' ' || p.body || ' ' || p.alt || ' ' || p.tags || ' ' || p.author)";
+const trendingRank = (reference: string) => `floor((greatest(p.score,0)::float8 + 2.0*p.comment_count)*1000 /
+  power(2 + greatest(0, (${reference}::float8-p.created_at)/3600000), 1.3))`;
+const trendingCondition = (reference: string, earliest: string) => `p.trending_excluded_at is null and
+  p.created_at between ${earliest} and ${reference} and (p.score > 0 or p.comment_count > 0)`;
 const projection = `p.id,p.title,p.community,coalesce(a.handle,p.author) as author,p.author_account as "authorId",p.body,p.kind,p.media,p.poster,p.alt,p.tags,p.score,
   p.created_at::float8 as "createdAt",p.comment_count as "commentCount",coalesce(v.value,0) as vote,
   (b.account is not null) as saved`;
@@ -61,10 +73,8 @@ export function posts(pool: Pool) {
     if (input.order === 'trending') {
       // Keep age fixed across pages so elapsed time alone cannot reorder the feed.
       const reference = bind(anchor);
-      clauses.push(`p.created_at >= ${bind(anchor - 7 * 86_400_000)} and p.created_at <= ${reference}`);
-      clauses.push('(p.score > 0 or p.comment_count > 0)');
-      rank = `floor((greatest(p.score,0)::float8 + 2.0*p.comment_count)*1000 /
-        power(2 + greatest(0, (${reference}::float8-p.created_at)/3600000), 1.3))`;
+      clauses.push(trendingCondition(reference, bind(anchor - 7 * 86_400_000)));
+      rank = trendingRank(reference);
     }
     if (input.category) clauses.push(`p.community=${bind(input.category)}`);
     if (input.kind) clauses.push(`p.kind=${bind(input.kind)}`);
@@ -93,6 +103,52 @@ export function posts(pool: Pool) {
       where p.hidden_at is null and p.published and p.kind='video'
       order by p.created_at desc nulls last,p.id desc nulls last limit 3`, [viewer]);
     return rows;
+  }
+
+  async function moderationList({ view, q, offset }: z.infer<typeof moderationFilters>) {
+    const values: unknown[] = [];
+    const bind = (value: unknown) => `$${values.push(value)}`;
+    const conditions = ['p.published'];
+    let firstOrder = '';
+    if (q) {
+      const query = bind(q);
+      conditions.push(`(p.id=${query} or ${searchVector} @@ plainto_tsquery('simple', ${query}))`);
+    }
+    if (view === 'trending') {
+      const now = Date.now();
+      const reference = bind(now);
+      conditions.push('p.hidden_at is null', trendingCondition(reference, bind(now - 7 * 86_400_000)));
+      firstOrder = trendingRank(reference) + ' desc, ';
+    }
+    if (view === 'reported') {
+      conditions.push('p.hidden_at is null', 'report_summary.count > 0');
+      firstOrder = 'report_summary.count desc, ';
+    }
+    if (view === 'hidden') conditions.push('p.hidden_at is not null');
+    const { rows } = await pool.query(`select p.id,p.title,p.community,p.score,p.comment_count as "commentCount",
+      p.hidden_at is not null as hidden,p.trending_excluded_at is not null as "excludedFromTrending",
+      report_summary.count as "reportCount",
+      array(select r.reason from reports r where r.post=p.id order by r.created_at desc,r.account limit 3) as reasons
+      from posts p cross join lateral (select count(*)::int as count from reports r where r.post=p.id) report_summary
+      where ${conditions.join(' and ')}
+      order by ${firstOrder}p.created_at desc,p.id desc limit ${pageSize + 1} offset ${bind(offset)}`, values);
+    return {
+      posts: rows.slice(0, pageSize),
+      previousOffset: offset > 0 ? Math.max(0, offset - pageSize) : null,
+      nextOffset: rows.length > pageSize ? offset + pageSize : null,
+    };
+  }
+
+  async function moderate(id: string, action: z.infer<typeof moderationFields>['action']) {
+    const column = action === 'hide' || action === 'restore' ? 'hidden_at' : 'trending_excluded_at';
+    const exclusions = action === 'hide' || action === 'exclude-trending';
+    const { rows: [result] } = await pool.query(`update posts
+      set ${column}=${exclusions ? `coalesce(${column},$2)` : 'null'}
+      where id=$1 and published
+      returning hidden_at is not null as hidden,trending_excluded_at is not null as "excludedFromTrending"`,
+    exclusions ? [id, Date.now()] : [id]);
+    if (!result) throw new HttpError(404, 'This post is unavailable.');
+    return result;
   }
 
   async function engage(post: string, actor: string, action: { vote: number } | { saved: boolean }) {
@@ -142,5 +198,5 @@ export function posts(pool: Pool) {
     return { comment: { ...comment, parentAuthor: inserted.parentAuthor }, post: await find(post, viewer) };
   }
 
-  return { find, feed, clips, engage, comment };
+  return { find, feed, clips, moderationList, moderate, engage, comment };
 }

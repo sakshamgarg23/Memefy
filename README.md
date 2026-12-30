@@ -39,9 +39,9 @@ Focus mode in the navigation offers a daily two-hour scrolling reminder. It coun
 
 ## Admin dashboard
 
-Open `/admin` on the running site. The server generates the initial password at `.memeify-data/admin-password.txt`. To use your own password, set `MEMEIFY_ADMIN_PASSWORD` in the server environment and restart it. Use 12 to 256 characters. When serving through HTTPS, set `MEMEIFY_SECURE_COOKIES=1` if TLS terminates at a reverse proxy.
+Open `/admin` on the running site. With `npm run dev`, the generated password is in `.memeify-data/dev/admin-password.txt`. The native API and Compose use `.memeify-data/admin-password.txt`. Set `MEMEIFY_ADMIN_PASSWORD` on the server to use your own password. On Vercel, add it as a Production environment variable and redeploy. Use 12 to 256 characters.
 
-The dashboard estimates traffic over the last two minutes and the last 24 hours. It uses crawler user agents and browser automation signals to flag suspected bots. It also shows reported posts and lets an admin hide them or publish a meme to a community.
+The dashboard shows the exact number of registered accounts and estimates traffic over the last two minutes and the last 24 hours. Use **Moderate posts** to search published posts, review reports, remove a post from Trending, or hide and restore it. The admin can also publish a meme to a community.
 
 ## Platform workspace
 

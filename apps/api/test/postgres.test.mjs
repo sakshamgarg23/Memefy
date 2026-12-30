@@ -29,7 +29,7 @@ test('the migrated PostgreSQL database serves readiness and ordered categories',
   assert.ok(categories.json().items.every(({ name, description }) => name && description));
 });
 
-test('the community API keeps a concurrent vote idempotent and hides moderated posts', async (context) => {
+test('the community API keeps concurrent votes idempotent and protects post moderation', async (context) => {
   const database = openPlatformDatabase({
     connectionString: databaseUrlSchema.parse(process.env.DATABASE_URL),
     max: 5,
@@ -42,6 +42,7 @@ test('the community API keeps a concurrent vote idempotent and hides moderated p
   const token = randomUUID().replaceAll('-', '').repeat(2);
   const adminPassword = randomUUID();
   const headers = { 'x-memeify-request': '1', cookie: `memeify_session=${token}` };
+  const { rows: [before] } = await database.pool.query('select count(*)::int as accounts from accounts');
   context.after(async () => {
     try {
       await database.pool.query('delete from posts where id=$1', [id]);
@@ -97,11 +98,51 @@ test('the community API keeps a concurrent vote idempotent and hides moderated p
   const operator = await app.inject({ method: 'POST', url: '/api/admin/login', payload: { password: adminPassword },
     headers: { 'x-memeify-request': '1' } });
   assert.equal(operator.statusCode, 200);
-  const hidden = await app.inject({ method: 'POST', url: `/api/admin/hide/${id}`, payload: {},
-    headers: { 'x-memeify-request': '1', cookie: operator.cookies[0].name + '=' + operator.cookies[0].value } });
+  const operatorHeaders = { 'x-memeify-request': '1', cookie: operator.cookies[0].name + '=' + operator.cookies[0].value };
+  const adminList = (view, q = id) => app.inject({ url: `/api/admin/posts?view=${view}&q=${q}`, headers: operatorHeaders });
+  const moderationUrl = `/api/admin/posts/${id}/moderation`;
+  const moderate = (action, authHeaders = operatorHeaders) => app.inject({
+    method: 'PUT', url: moderationUrl, payload: { action }, headers: authHeaders,
+  });
+  const trendingInCategory = async () => (await app.inject('/api/posts?order=trending&category=animals')).json().posts.some(post => post.id === id);
+  const postUrl = `/api/posts/${id}`;
+  assert.equal((await app.inject({ url: '/api/admin/stats', headers })).statusCode, 401);
+  assert.equal((await app.inject({ url: '/api/admin/posts', headers })).statusCode, 401);
+  assert.equal((await moderate('hide', headers)).statusCode, 401);
+  const stats = await app.inject({ url: '/api/admin/stats', headers: operatorHeaders });
+  assert.equal(stats.statusCode, 200);
+  assert.equal(stats.json().registeredUsers, before.accounts + 1);
+  const report = await app.inject({ method: 'POST', url: postUrl + '/report', payload: { reason: 'Needs a moderation review.' }, headers });
+  assert.equal(report.statusCode, 200);
+  const reported = await adminList('reported');
+  assert.equal(reported.statusCode, 200, reported.body);
+  assert.equal(reported.json().posts[0].reportCount, 1);
+  assert.deepEqual(reported.json().posts[0].reasons, ['Needs a moderation review.']);
+  assert.equal((await adminList('trending')).json().posts[0].id, id);
+  assert.equal(await trendingInCategory(), true);
+
+  const excluded = await moderate('exclude-trending');
+  assert.equal(excluded.statusCode, 200, excluded.body);
+  assert.deepEqual(excluded.json(), { hidden: false, excludedFromTrending: true });
+  assert.equal(await trendingInCategory(), false);
+  assert.equal((await adminList('trending')).json().posts.length, 0);
+  assert.equal((await adminList('all', 'Test%20post')).json().posts[0].id, id);
+  assert.equal((await onFeed()).id, id);
+  assert.equal((await app.inject(postUrl)).statusCode, 200);
+  const hidden = await app.inject({ method: 'POST', url: `/api/admin/hide/${id}`, payload: {}, headers: operatorHeaders });
   assert.equal(hidden.statusCode, 200);
   assert.equal(await onFeed(), undefined);
-  assert.equal((await app.inject(`/api/posts/${id}`)).statusCode, 404);
+  assert.equal((await app.inject(postUrl)).statusCode, 404);
+  assert.equal((await adminList('hidden')).json().posts[0].hidden, true);
+  assert.equal((await adminList('reported')).json().posts.length, 0);
+
+  const restored = await moderate('restore');
+  assert.equal(restored.statusCode, 200, restored.body);
+  assert.deepEqual(restored.json(), { hidden: false, excludedFromTrending: true });
+  assert.equal((await app.inject(postUrl)).statusCode, 200);
+  assert.equal(await trendingInCategory(), false);
+  assert.equal((await moderate('allow-trending')).statusCode, 200);
+  assert.equal(await trendingInCategory(), true);
 });
 
 test('trending ranks recent engagement and paginates without exposing hidden or pending posts', async (context) => {

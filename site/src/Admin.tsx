@@ -5,6 +5,7 @@ import { Composer } from './Composer';
 import { BrandLogo } from './BrandLogo';
 import { CommunityIcon } from './Post';
 import { ThemeToggle } from './ThemeToggle';
+import { AdminModeration } from './AdminModeration';
 import './admin.css';
 
 interface TrafficCounts {
@@ -15,14 +16,13 @@ interface TrafficCounts {
 
 interface AdminStats {
   asOf: number;
+  registeredUsers?: number;
   online: TrafficCounts;
   lastDay: TrafficCounts;
   signals: { reason: string; total: number; online: number }[];
   communities: Community[];
   processesUploads?: boolean;
 }
-interface Report { id: string; title: string; count: number; reasons: string }
-
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
 
 export function Admin() {
@@ -34,8 +34,6 @@ export function Admin() {
   const [publishing, setPublishing] = useState<{ community?: string } | null>(null);
   const [published, setPublished] = useState<Post | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const [reports, setReports] = useState<Report[]>([]);
-  const [hiding, setHiding] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -51,8 +49,6 @@ export function Admin() {
         setStats(data);
         setPhase('dashboard');
         setError('');
-        const queue = await request<Report[]>('/api/admin/reports', { signal: controller.signal }).catch(() => []);
-        if (!controller.signal.aborted) setReports(queue);
       } catch (reason) {
         if (controller.signal.aborted) return;
         if (reason instanceof ApiError && reason.status === 401) {
@@ -167,35 +163,15 @@ export function Admin() {
               </button>
             </div>
             {error && <p className="form-error" role="alert">{error}</p>}
-            <div className="traffic-metrics">
-              <Metric title="Online now" value={sum(stats.online)} total={sum(stats.lastDay)} icon={<Activity size={20} />} lead />
+            <div className={`traffic-metrics${stats.registeredUsers != null ? ' has-accounts' : ''}`}>
+              {stats.registeredUsers != null && <Metric title="Registered users" value={stats.registeredUsers} icon={<Users size={20} />} lead />}
+              <Metric title="Online now" value={sum(stats.online)} total={sum(stats.lastDay)} icon={<Activity size={20} />} lead={stats.registeredUsers == null} />
               <Metric title="Likely visitors" value={stats.online.visitor} total={stats.lastDay.visitor} icon={<Users size={20} />} />
               <Metric title="Suspected bots" value={stats.online.suspected} total={stats.lastDay.suspected} icon={<Bot size={20} />} />
               <Metric title="Unconfirmed" value={stats.online.unconfirmed} total={stats.lastDay.unconfirmed} icon={<CircleHelp size={20} />} />
             </div>
             <div className="admin-panels">
-              {reports.length > 0 && (
-                <section className="admin-panel">
-                  <h2>Reported posts</h2>
-                  {reports.map((report) => (
-                    <div key={report.id}>
-                      <p><a href={postPath(report.id)}>{report.title}</a> ({report.count})</p>
-                      <p>{report.reasons}</p>
-                      {hiding === report.id
-                        ? <><button className="button" type="button" onClick={() => setHiding(null)}>Cancel</button>{' '}
-                          <button className="button button-accent" type="button" onClick={async () => {
-                            try {
-                              await send(`/api/admin/hide/${report.id}`, 'POST', {});
-                              setReports((previous) => previous.filter((item) => item.id !== report.id));
-                              setHiding(null);
-                              setRefresh((previous) => previous + 1);
-                            } catch (reason) { setError((reason as Error).message); }
-                          }}>Confirm hide</button></>
-                        : <button className="button" type="button" onClick={() => setHiding(report.id)}>Hide post</button>}
-                    </div>
-                  ))}
-                </section>
-              )}
+              {stats.registeredUsers != null && <AdminModeration refreshToken={refresh} refreshedAt={stats.asOf} />}
               <section className="admin-panel" aria-labelledby="bot-signals">
                 <h2 id="bot-signals">Bot signals</h2>
                 <p>Traffic estimates use browser check-ins, crawler signatures, and automation signals.</p>
@@ -248,7 +224,7 @@ function sum(counts: TrafficCounts) {
 function Metric({ title, value, total, icon, lead = false }: {
   title: string;
   value: number;
-  total: number;
+  total?: number;
   icon: ReactNode;
   lead?: boolean;
 }) {
@@ -256,7 +232,7 @@ function Metric({ title, value, total, icon, lead = false }: {
     <section className={`traffic-metric ${lead ? 'traffic-lead' : ''}`}>
       <h2>{title}<span aria-hidden="true">{icon}</span></h2>
       <p>{value.toLocaleString()}</p>
-      <small>{total.toLocaleString()} in the last 24h</small>
+      <small>{total == null ? 'All-time accounts' : `${total.toLocaleString()} in the last 24h`}</small>
     </section>
   );
 }
