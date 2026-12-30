@@ -1,0 +1,73 @@
+.skeleton-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skeleton {
+  display: block;
+  border-radius: 6px;
+  background: var(--line);
+  animation: skeleton-pulse 1.55s ease-in-out infinite alternate;
+}
+
+@keyframes skeleton-pulse {
+  from { opacity: .63; }
+  to { opacity: 1; }
+}
+
+.skeleton-avatar {
+  flex: none;
+  width: var(--post-avatar-size, 35px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+
+.skeleton-lines {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 170px);
+}
+
+.skeleton-line { height: 10px; }
+.skeleton-lines > :last-child { width: 65%; }
+.skeleton-title { width: min(76%, 360px); height: clamp(19px, 3vw, 28px); margin: 12px 0; }
+.skeleton-media { aspect-ratio: 16 / 10; max-height: min(48svh, 380px); border-radius: 9px; }
+.skeleton-media-detail { max-height: min(58svh, 480px); }
+.skeleton-action { width: 32px; height: 22px; margin: 7px 0; border-radius: 8px; }
+.feed-more .post-list { margin-top: 15px; text-align: initial; }
+
+.skeleton-comments .skeleton-lines { width: min(85%, 280px); padding: 4px 0 12px; }
+.skeleton-comments .skeleton-line:first-child { width: 40%; }
+
+.skeleton-profile .skeleton-avatar { width: clamp(74px, 24vw, 136px); }
+.skeleton-profile .skeleton-title { margin-top: 0; }
+.skeleton-profile-stats { display: flex; gap: clamp(11px, 4vw, 26px); }
+.skeleton-profile-stats .skeleton-line { width: min(12vw, 65px); height: 24px; }
+.skeleton-profile-tabs { display: flex; align-items: center; }
+.skeleton-profile-tabs .skeleton-line { width: 58px; margin: 18px 0; }
+.skeleton-profile-row {
+  display: grid;
+  grid-template-columns: min(40%, 210px) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(10px, 3vw, 20px);
+  padding: 10px 0;
+}
+
+.skeleton-standings > div {
+  display: grid;
+  grid-template-columns: .65fr 2.4fr repeat(3, 1fr);
+  align-items: center;
+  gap: clamp(8px, 2vw, 18px);
+  padding: 17px clamp(8px, 3vw, 16px);
+  border-bottom: 1px solid var(--line);
+}
+.skeleton-standings > div:last-child { border-bottom: 0; }
+.skeleton-standings .skeleton-line:nth-child(n + 3) { justify-self: end; width: 55%; }
+
+@media (min-width: 631px) {
+  .skeleton-action { width: 60px; }
+}

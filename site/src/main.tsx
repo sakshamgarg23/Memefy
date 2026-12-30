@@ -1,6 +1,7 @@
 import '@fontsource-variable/bricolage-grotesque/wght.css';
 import './styles.css';
 import './auth.css';
+import './skeleton.css';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { Admin } from './Admin';
@@ -12,4 +13,7 @@ document.addEventListener('keydown', (event) => {
 
 const isAdmin = /^\/admin\/?$/.test(location.pathname);
 if (isAdmin) document.title = 'Memeify — Admin';
-createRoot(document.getElementById('root')!).render(isAdmin ? <Admin /> : <App />);
+createRoot(document.getElementById('root')!).render(<>
+  <a className="skip-link" href="#feed">Skip to feed</a>
+  {isAdmin ? <Admin /> : <App />}
+</>);

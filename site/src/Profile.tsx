@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronRight, Image, Play, Settings, Trophy } from 'lucide-r
 import { type Account, postPath, profilePath, request, timeAgo } from './community';
 import { AccountSettings } from './Account';
 import { ProfileAvatar } from './ProfileAvatar';
+import { LoadingSkeleton } from './Skeleton';
 import './profile.css';
 
 interface Profile {
@@ -101,7 +102,32 @@ export function ProfilePage({ id, refreshToken, account, onAccount, onSignOut }:
     </header>
     {error && <div className="empty" role="alert"><p>{error}</p>
       <button type="button" className="button" onClick={() => { setError(''); setAttempt((n) => n + 1); }}>Retry</button></div>}
-    {!profile && !error && <p className="empty" role="status">Loading profile…</p>}
+    {!profile && !error && <LoadingSkeleton label="Loading profile…" className="skeleton-profile">
+      <div className="profile-identity">
+        <span className="skeleton skeleton-avatar" />
+        <div className="profile-details">
+          <div className="skeleton skeleton-title" />
+          <div className="skeleton-profile-stats">
+            <span className="skeleton skeleton-line" />
+            <span className="skeleton skeleton-line" />
+            <span className="skeleton skeleton-line" />
+          </div>
+        </div>
+      </div>
+      <div className="profile-tabs skeleton-profile-tabs">
+        <span className="skeleton skeleton-line" />
+        <span className="skeleton skeleton-line" />
+      </div>
+      <ul className="profile-posts">
+        {[0, 1].map(row => <li className="skeleton-profile-row" key={row}>
+          <span className="profile-post-preview skeleton" />
+          <div className="skeleton-lines">
+            <span className="skeleton skeleton-line" />
+            <span className="skeleton skeleton-line" />
+          </div>
+        </li>)}
+      </ul>
+    </LoadingSkeleton>}
     {profile && <>
       <div className="profile-identity" data-enter>
         <ProfileAvatar id={profile.avatarId} />

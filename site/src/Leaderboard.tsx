@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, Bookmark, Medal, ThumbsUp } from 'lucide-react';
 import { type Account, profilePath, request } from './community';
+import { LoadingSkeleton } from './Skeleton';
 import './leaderboard.css';
 
 interface Entry { id: string; handle: string; rank: number; points: number; saves: number; moxies: number }
@@ -76,6 +77,7 @@ export function Leaderboard({ account, onAccount, onCreate }: {
     };
   }, [retry]);
   const entries = data?.entries ?? [];
+  const loading = !data && !preview && !error;
   return <main id="feed" className="leaderboard">
     <header className="lb-header" data-enter>
       <h1>Leaderboard<span aria-hidden="true">.</span></h1>
@@ -93,6 +95,11 @@ export function Leaderboard({ account, onAccount, onCreate }: {
           {data ? 'Updates paused. Showing the last standings.' : 'Standings are temporarily unavailable.'}
           <button className="text-button" onClick={() => setRetry(r => r + 1)}>Try again</button>
         </div>}
+        {loading && <LoadingSkeleton label="Loading standings…" className="skeleton-standings">
+          {[0, 1, 2, 3].map(row => <div key={row}>
+            {[0, 1, 2, 3, 4].map(cell => <span className="skeleton skeleton-line" key={cell} />)}
+          </div>)}
+        </LoadingSkeleton>}
         {entries.length > 0 ? <table className="lb-table">
           <thead><tr><th scope="col">Rank</th><th scope="col">Creator</th><th scope="col">Moxies</th><th scope="col">Saves</th><th scope="col">Points</th></tr></thead>
           <tbody>{entries.map(entry => <tr key={entry.id} className={entry.rank === 1 ? 'lb-first' : undefined}>
@@ -100,11 +107,11 @@ export function Leaderboard({ account, onAccount, onCreate }: {
             <th scope="row"><a href={profilePath(entry.id)}>@{entry.handle}</a>{entry.id === account?.id && <small> You</small>}</th>
             <td>{entry.moxies}</td><td>{entry.saves}</td><td><strong>{entry.points}</strong></td>
           </tr>)}</tbody>
-        </table> : !error && <div className="lb-empty">
+        </table> : !loading && !error && <div className="lb-empty">
           <Medal size={34} strokeWidth={1.4} aria-hidden="true" />
-          <h3>{preview ? 'Standings are in the community workspace' : data ? 'First place is open' : 'Loading standings…'}</h3>
-          {(data || preview) && <p>{preview ? 'This guest preview has no creator accounts. The live board runs with the PostgreSQL community API.' :
-            'The first eligible creator to earn a point this week will appear here.'}</p>}
+          <h3>{preview ? 'Standings are in the community workspace' : 'First place is open'}</h3>
+          <p>{preview ? 'This guest preview has no creator accounts. The live board runs with the PostgreSQL community API.' :
+            'The first eligible creator to earn a point this week will appear here.'}</p>
         </div>}
         {data && <footer className="lb-updated">Updated {time.format(new Date(data.updatedAt))} IST</footer>}
       </section>

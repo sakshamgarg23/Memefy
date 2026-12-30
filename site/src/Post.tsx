@@ -4,6 +4,7 @@ import { ApiError, type Account, type Comment, type Community, type Post, type V
 import { AuthorName } from './Profile';
 import { ProfileAvatar } from './ProfileAvatar';
 import { GifPicker } from './GifPicker';
+import { LoadingSkeleton } from './Skeleton';
 import { klipyCustomerId, klipyGifs, klipySlugKey, registerKlipyShare, type KlipyGif } from './klipy';
 import type { OptimisticReactions } from './useOptimisticReactions';
 import { playPostVideoInView } from './postVideoPlayback';
@@ -455,7 +456,20 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
           {error && <p className="form-error" role="alert">{error}</p>}
         </form>
         {loadingError && <p role="alert">{loadingError} <button type="button" className="text-button" onClick={() => { setLoadingError(''); setReload((old) => old + 1); }}>Retry</button></p>}
-        {comments === null && !loadingError && <p className="muted" role="status">Loading comments…</p>}
+        {comments === null && !loadingError && <LoadingSkeleton label="Loading comments…">
+          <ul className="comment-list skeleton-comments">
+            {[0, 1].map(row => <li key={row}>
+              <span className="post-avatar skeleton skeleton-avatar" />
+              <div className="comment-content">
+                <div className="skeleton-lines">
+                  <span className="skeleton skeleton-line" />
+                  <span className="skeleton skeleton-line" />
+                  <span className="skeleton skeleton-line" />
+                </div>
+              </div>
+            </li>)}
+          </ul>
+        </LoadingSkeleton>}
         {comments?.length === 0 && <p className="muted">Start the conversation.</p>}
         {likeError && <p className="form-error" role="alert">{likeError}</p>}
         {comments && comments.length > 0 && (

@@ -15,6 +15,7 @@ import { FocusMode } from './FocusMode';
 import { ProfilePage } from './Profile';
 import { trendingScore } from './trending';
 import { Leaderboard } from './Leaderboard';
+import { LoadingSkeleton, PostSkeleton } from './Skeleton';
 import { useOptimisticReactions } from './useOptimisticReactions';
 const boardPath = () => /^\/leaderboard\/?$/.test(location.pathname);
 const composerPath = '/create';
@@ -531,6 +532,7 @@ export function App() {
   }
 
   const title = activeCommunity?.name ?? (view === 'trending' ? 'Trending' : view === 'videos' ? 'Video memes' : view === 'saved' ? 'Saved posts' : 'The meme feed.');
+  const showFeedSkeleton = loading && !visible.length && !loadError;
   const description = activeCommunity?.description ?? (view === 'videos' ? 'Clips from every community.'
     : view === 'trending' ? 'Recent memes ranked by Moxies, comments, and freshness.'
     : view === 'saved' ? 'Find the memes you saved.' : 'Find a community or post a meme of your own.');
@@ -639,7 +641,7 @@ export function App() {
             ? <PostPage key={openPost.id} post={openPost} community={openCommunity} actions={actions(openPost)} accountId={account?.id} refreshToken={reload}
               onUpdated={(post) => updatePostFields(post.id, { commentCount: post.commentCount })}
               platform={platform} onBack={backToFeed} onParticipate={canParticipate} reactions={reactions} />
-            : <p className="empty" role="status">Loading post…</p>}
+            : <LoadingSkeleton label="Loading post…"><PostSkeleton detail /></LoadingSkeleton>}
         </main> : <main className="feed" id="feed">
           {mobile && <div className="mobile-feed-tabs" role="group" aria-label="Feed views">
             <button type="button" className="mobile-feed-tab" aria-pressed={view === 'home'} onClick={() => changeView('home')}>For you</button>
@@ -659,11 +661,15 @@ export function App() {
           <div className="feed-controls">
             {view === 'trending' && <span className="muted">Past 7 days</span>}
             <div className="feed-info">
-              <span aria-live="polite">{loading ? 'Updating…' : `${visible.length} ${visible.length === 1 ? 'post' : 'posts'}`}</span>
+              <span aria-live="polite">{showFeedSkeleton ? '' : loading ? 'Updating…' : `${visible.length} ${visible.length === 1 ? 'post' : 'posts'}`}</span>
               <button type="button" className="icon-button" aria-label="Refresh feed" disabled={loading} onClick={refresh}><RefreshCw size={17} aria-hidden="true" /></button>
             </div>
           </div>
           {loadError && <div className="empty" role="alert"><p>{loadError}</p><button type="button" className="button" onClick={refresh}>Retry</button></div>}
+          {showFeedSkeleton && <LoadingSkeleton label="Loading posts…" className="post-list">
+            <PostSkeleton />
+            <PostSkeleton />
+          </LoadingSkeleton>}
           {visible.length > 0 && (
             <div className="post-list">
               {visible.map((post) => {
@@ -678,6 +684,9 @@ export function App() {
             <button className="button" type="button" onClick={() => void loadMore()} disabled={moreLoading}>
               {moreLoading ? 'Loading posts…' : 'Load more posts'}
             </button>
+            {moreLoading && <LoadingSkeleton label="Loading more posts…" className="post-list">
+              <PostSkeleton />
+            </LoadingSkeleton>}
           </div>}
           {!visible.length && !loading && !loadError && (
             <div className="empty">

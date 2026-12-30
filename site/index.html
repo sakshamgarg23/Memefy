@@ -24,11 +24,28 @@
     <link rel="icon" type="image/webp" href="/memeify-cat.webp" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/memeify-icon-192.png" />
+    <style>
+      .startup-loader {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #f3f4ec;
+      }
+      [data-theme="dark"] .startup-loader { background: #111014; }
+      .startup-loader img { display: block; width: min(260px, 70vw); height: auto; }
+    </style>
     <title>Memeify — The meme community</title>
   </head>
   <body>
-    <a class="skip-link" href="#feed">Skip to feed</a>
-    <div id="root"></div>
+    <div id="root">
+      <div class="startup-loader" role="status" aria-label="Loading Memeify">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="/memeify-cat.webp" />
+          <img src="/memeify-loader.svg" alt="" width="260" height="260" />
+        </picture>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
