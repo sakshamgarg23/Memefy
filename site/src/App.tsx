@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import {
-  ArrowLeft, ArrowUpRight, Bookmark, CircleUserRound, Clock3, Flame, House, LogIn, Menu, Play, Plus, RefreshCw, Search, Sticker, Video, X,
+  ArrowLeft, ArrowUpRight, Bookmark, CircleUserRound, Clock3, Flame, House, LayoutGrid, Play, Plus, RefreshCw, Search, Sticker, Trophy, Video, X,
 } from 'lucide-react';
 import { ApiError, type Account, type Community, type Post, type Vote, matchesSearch, postPath, profilePath, request, send, stored } from './community';
 import { AccountDialog } from './Account';
@@ -14,7 +15,6 @@ import { FocusMode } from './FocusMode';
 import { ProfilePage } from './Profile';
 import { trendingScore } from './trending';
 import { Leaderboard } from './Leaderboard';
-import { Trophy } from 'lucide-react';
 const boardPath = () => /^\/leaderboard\/?$/.test(location.pathname);
 
 type View = 'home' | 'trending' | 'videos' | 'saved' | 'leaderboard' | { community: string };
@@ -55,8 +55,9 @@ export function App() {
   const [authenticationAvailable, setAuthenticationAvailable] = useState(true);
   const [usesNeon, setUsesNeon] = useState(false);
   const [signInError, setSignInError] = useState('');
-  const pendingParticipation = useRef<(() => void) | undefined>(undefined);
+  const pendingParticipation = useRef<((account: Account) => void) | undefined>(undefined);
   const [mobile, setMobile] = useState(() => matchMedia('(max-width: 630px)').matches);
+  const [mobileSearch, setMobileSearch] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const navigation = useRef<HTMLDialogElement>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -79,6 +80,8 @@ export function App() {
   const search = useRef<HTMLInputElement>(null);
   const byId = new Map(communities.map((community) => [community.id, community]));
   const activeCommunity = typeof view === 'object' ? byId.get(view.community) : undefined;
+  const onPostList = !openId && !profileId && view !== 'leaderboard';
+  const searchOpen = onPostList && mobileSearch;
   const openPost = linked?.id === openId ? linked : posts.find((post) => post.id === openId);
   const openCommunity = openPost && byId.get(openPost.community);
   const clips = platform ? remoteClips : posts.filter((post) => post.kind === 'video').slice(0, 3);
@@ -266,6 +269,7 @@ export function App() {
 
   function changeView(next: View) {
     closeMenu();
+    setMobileSearch(false);
     if (next === 'leaderboard') {
       if (!boardPath()) history.pushState(null, '', '/leaderboard');
       setOpenId(null); setProfileId(null); setLinked(null);
@@ -274,6 +278,15 @@ export function App() {
     setQuery('');
     setQueryText('');
     window.scrollTo({ top: 0 });
+  }
+
+  function openMobileSearch() {
+    flushSync(() => {
+      if (!onPostList || view !== 'home') changeView('home');
+      setMobileSearch(true);
+    });
+    search.current?.scrollIntoView({ block: 'nearest' });
+    search.current?.focus({ preventScroll: true });
   }
 
   function changeCommunity(id: string) {
@@ -324,7 +337,7 @@ export function App() {
     if (platform) refresh();
   }
 
-  function canParticipate(resume?: () => void, expired = false) {
+  function canParticipate(resume?: (account: Account) => void, expired = false) {
     if (account && !expired) return true;
     if (expired) setAccount(null);
     pendingParticipation.current = resume;
@@ -342,7 +355,7 @@ export function App() {
     const resume = pendingParticipation.current;
     setAccount(next);
     dismissSignIn();
-    resume?.();
+    resume?.(next);
   }
 
   function updateAccount(next: Account) {
@@ -426,27 +439,35 @@ export function App() {
 
   function openAccount() {
     closeMenu();
-    if (!account) {
-      canParticipate();
-      return;
-    }
-    if (profileId !== account.id) history.pushState(null, '', profilePath(account.id));
+    if (account) showProfile(account);
+    else canParticipate(mobile ? showProfile : undefined);
+  }
+
+  function showProfile(owner: Account) {
+    if (profileId !== owner.id) history.pushState(null, '', profilePath(owner.id));
     setOpenId(null);
     setLinked(null);
-    setProfileId(account.id);
+    setProfileId(owner.id);
     window.scrollTo({ top: 0 });
   }
+
+  const mobileNavigation = [
+    { label: 'Home', Icon: House, current: !profileId && view !== 'saved' && view !== 'leaderboard' && !searchOpen, action: () => changeView('home') },
+    { label: 'Search', Icon: Search, current: searchOpen, action: openMobileSearch },
+    { label: 'Post', Icon: Plus, current: false, action: createPost, disabled: communities.length === 0 },
+    { label: 'Saved', Icon: Bookmark, current: !profileId && view === 'saved', action: () => changeView('saved') },
+    { label: 'Profile', Icon: CircleUserRound, current: Boolean(profileId && profileId === account?.id), action: openAccount },
+  ];
 
   return (
     <>
       <header className="site-header">
         <div className="header-inner">
-          <button type="button" className="icon-button mobile-menu-button" aria-label="Open menu" aria-expanded={mobile && menuOpen}
-            aria-controls="site-navigation" onClick={() => setMenuOpen(true)}><Menu size={22} aria-hidden="true" /></button>
           <button type="button" className="brand" aria-label="Memeify home" onClick={() => changeView('home')}>
             <BrandLogo />
+            {mobile && <span className="mobile-wordmark" aria-hidden="true">memeify</span>}
           </button>
-          <form className="search-box" role="search" onSubmit={(event) => {
+          <form className={`search-box${searchOpen ? ' search-box-open' : ''}`} role="search" onSubmit={(event) => {
             event.preventDefault();
             if (openId || profileId || boardPath()) { showFeed(); setView('home'); }
             setQueryText(query.trim());
@@ -457,31 +478,34 @@ export function App() {
               ? <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); search.current?.focus(); }}><X size={17} aria-hidden="true" /></button>
               : <kbd aria-hidden="true">/</kbd>}
           </form>
-          <div className="header-actions">
-            {!mobile && <ThemeToggle />}
-            {!mobile && <button className="button account-button" type="button" onClick={openAccount}>
+          {mobile ? <button className="mobile-leaderboard" type="button" aria-label="Leaderboard"
+            aria-current={view === 'leaderboard' && !profileId && !openId ? 'page' : undefined}
+            onClick={() => changeView('leaderboard')}><Trophy size={25} aria-hidden="true" /></button>
+            : <div className="header-actions">
+            <ThemeToggle />
+            <button className="button account-button" type="button" onClick={openAccount}>
               {account ? 'Account' : 'Sign in'}
-            </button>}
+            </button>
             <button type="button" className="button button-accent new-post" disabled={communities.length === 0}
               onClick={createPost}><Plus size={19} aria-hidden="true" /> Create post</button>
-          </div>
+          </div>}
         </div>
       </header>
 
       <div className="layout">
         <aside className="sidebar">
-          <dialog ref={navigation} id="site-navigation" className="navigation-panel" aria-label="Menu"
+          <dialog ref={navigation} id="site-navigation" className="navigation-panel" aria-label={mobile ? 'Browse and settings' : undefined}
             onCancel={(event) => { event.preventDefault(); closeMenu(); }}
             onClick={(event) => { if (mobile && event.target === event.currentTarget) {
               const bounds = event.currentTarget.getBoundingClientRect();
               if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeMenu();
             } }}>
           {mobile && (
-            <div className="mobile-menu-heading"><h2>Menu</h2><button className="icon-button" type="button" aria-label="Close menu" onClick={closeMenu}><X size={22} aria-hidden="true" /></button></div>
+            <div className="mobile-menu-heading"><h2>Browse</h2><button className="icon-button" type="button" aria-label="Close menu" onClick={closeMenu}><X size={22} aria-hidden="true" /></button></div>
           )}
           <nav aria-label="Browse Memeify">
             <div className="nav-group">
-              {NAV.map(({ id, title: name, icon: Icon }) => (
+              {!mobile && NAV.map(({ id, title: name, icon: Icon }) => (
                 <button type="button" key={id} aria-current={view === id ? 'page' : undefined} onClick={() => changeView(id)}>
                   <Icon size={19} aria-hidden="true" /> {name}
                 </button>
@@ -501,10 +525,6 @@ export function App() {
           </nav>
           {mobile && <div className="nav-group mobile-menu-settings">
             <ThemeToggle showLabel />
-            <button type="button" onClick={openAccount}>
-              {account ? <CircleUserRound size={19} aria-hidden="true" /> : <LogIn size={19} aria-hidden="true" />}
-              {account ? 'Account' : 'Sign in'}
-            </button>
           </div>}
           </dialog>
         </aside>
@@ -523,7 +543,13 @@ export function App() {
               onUpdated={updatePost} platform={platform} onParticipate={canParticipate} />
             : <p className="empty" role="status">Loading post…</p>}
         </main> : <main className="feed" id="feed">
-          <header className="feed-intro" data-enter>
+          {mobile && <div className="mobile-feed-tabs" role="group" aria-label="Feed views">
+            <button type="button" className="mobile-feed-tab" aria-pressed={view === 'home'} onClick={() => changeView('home')}>For you</button>
+            <button type="button" className="mobile-feed-tab" aria-pressed={view === 'trending'} onClick={() => changeView('trending')}>Trending</button>
+            <button type="button" className="mobile-browse" aria-label="Browse communities and settings" aria-expanded={menuOpen}
+              aria-controls="site-navigation" onClick={() => setMenuOpen(true)}><LayoutGrid size={21} aria-hidden="true" /></button>
+          </div>}
+          {mobile && (view === 'home' || view === 'trending') ? <h1 className="feed-heading-hidden">{title}</h1> : <header className="feed-intro" data-enter>
             <div>
               <h1>{title}</h1>
               <p>{description}</p>
@@ -531,7 +557,7 @@ export function App() {
             {activeCommunity
               ? <CommunityIcon id={activeCommunity.id} name={activeCommunity.name} />
               : <Sticker className="feed-decoration" size={79} strokeWidth={1.45} aria-hidden="true" />}
-          </header>
+          </header>}
           <div className="feed-controls">
             {view === 'trending' ? <span className="muted">Past 7 days</span> : <div className="feed-sort" role="group" aria-label="Sort posts">
               <button type="button" aria-pressed={sort === 'top'} onClick={() => setSort('top')}><Flame size={17} aria-hidden="true" /> Top</button>
@@ -588,6 +614,14 @@ export function App() {
           </aside>
         )}
       </div>
+      {mobile && <nav className="mobile-dock" aria-label="Main navigation">
+        {mobileNavigation.map(({ label, Icon, current, action, disabled }) => (
+          <button type="button" key={label} aria-current={current ? 'page' : undefined} disabled={disabled} onClick={action}>
+            <span className="mobile-dock-icon"><Icon size={22} aria-hidden="true" /></span>
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>}
       {feedback && (
         <div className="notice" role="status">
           <span>{feedback}</span>
