@@ -68,11 +68,11 @@ export async function request<T>(url: string, options: RequestInit = {}): Promis
   return data as T;
 }
 
-export function send<T>(url: string, method: 'POST' | 'PUT', body: object | FormData) {
+export function send<T>(url: string, method: 'POST' | 'PUT', body: object | FormData, signal?: AbortSignal) {
   const headers = new Headers({ 'X-Memeify-Request': '1' });
-  if (body instanceof FormData) return request<T>(url, { method, body, headers });
+  if (body instanceof FormData) return request<T>(url, { method, body, headers, signal });
   headers.set('Content-Type', 'application/json');
-  return request<T>(url, { method, body: JSON.stringify(body), headers });
+  return request<T>(url, { method, body: JSON.stringify(body), headers, signal });
 }
 
 export function matchesSearch(post: Post, communityName: string, query: string) {

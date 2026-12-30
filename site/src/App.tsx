@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ArrowLeft, ArrowUpRight, Bookmark, CircleUserRound, Clock3, Flame, House, LayoutGrid, Play, Plus, RefreshCw, Search, Sticker, Trophy, Video, X,
@@ -15,7 +15,10 @@ import { FocusMode } from './FocusMode';
 import { ProfilePage } from './Profile';
 import { trendingScore } from './trending';
 import { Leaderboard } from './Leaderboard';
+import { useOptimisticReactions } from './useOptimisticReactions';
 const boardPath = () => /^\/leaderboard\/?$/.test(location.pathname);
+type PostReaction = 'vote' | 'bookmark';
+const reactionPath = (id: string, reaction: PostReaction) => `/api/posts/${id}/${reaction}`;
 
 type View = 'home' | 'trending' | 'videos' | 'saved' | 'leaderboard' | { community: string };
 const NAV = [
@@ -75,8 +78,7 @@ export function App() {
     const value = stored<unknown>(SAVE_KEY, []);
     return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
   });
-  const voting = useRef(new Set<string>());
-  const [votingIds, setVotingIds] = useState<string[]>([]);
+  const reactions = useOptimisticReactions(account?.id);
   const search = useRef<HTMLInputElement>(null);
   const byId = new Map(communities.map((community) => [community.id, community]));
   const activeCommunity = typeof view === 'object' ? byId.get(view.community) : undefined;
@@ -104,6 +106,23 @@ export function App() {
   if (queryText) filters.set('q', queryText);
   const feedQuery = filters.toString();
   const loadVersion = useRef(0);
+  const savedSearch = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    savedSearch.current = view === 'saved' && onPostList ? queryText : null;
+  }, [view, onPostList, queryText]);
+
+  function withRecentReactions(post: Post, since: number) {
+    const vote = reactions.confirmedAfter(reactionPath(post.id, 'vote'), since);
+    const bookmark = reactions.confirmedAfter(reactionPath(post.id, 'bookmark'), since);
+    if (!vote && !bookmark) return post;
+    return {
+      ...post,
+      vote: (vote?.value ?? post.vote) as Vote,
+      score: vote?.count ?? post.score,
+      saved: bookmark ? bookmark.value === true : post.saved,
+    };
+  }
 
   useEffect(() => {
     const media = matchMedia('(max-width: 630px)');
@@ -191,6 +210,7 @@ export function App() {
   useEffect(() => {
     if (openId) return;
     const controller = new AbortController();
+    const readRevision = reactions.readRevision();
     loadVersion.current++;
     setLoading(true);
     setCursor(null);
@@ -201,9 +221,18 @@ export function App() {
       .then((data) => {
         if (controller.signal.aborted) return;
         setCommunities(data.communities);
-        setPosts(data.posts);
+        setPosts(previous => {
+          const page = data.posts.map(post => withRecentReactions(post, readRevision));
+          if (view !== 'saved') return page;
+          // A request from before a save was confirmed may omit that post.
+          const returned = new Set(page.map(post => post.id));
+          const recent = previous.filter(post => !returned.has(post.id) &&
+            reactions.confirmedAfter(reactionPath(post.id, 'bookmark'), readRevision)?.value === true &&
+            matchesSearch(post, byId.get(post.community)?.name ?? '', queryText));
+          return [...recent, ...page];
+        });
         setCursor(data.nextCursor ?? null);
-        setRemoteClips(data.clips ?? []);
+        setRemoteClips((data.clips ?? []).map(post => withRecentReactions(post, readRevision)));
         if (data.nextCursor !== undefined) setPlatform(true);
       })
       .catch((error: Error) => { if (!controller.signal.aborted) setLoadError(error.message); })
@@ -214,12 +243,13 @@ export function App() {
   useEffect(() => {
     if (!openId) return;
     const controller = new AbortController();
+    const readRevision = reactions.readRevision();
     setLinkError('');
     request<Post & { communities: Community[] }>(`/api/posts/${encodeURIComponent(openId)}`, { signal: controller.signal })
       .then(({ communities: categories, ...post }) => {
         if (controller.signal.aborted) return;
         setCommunities(categories);
-        setLinked(post);
+        setLinked(withRecentReactions(post, readRevision));
       })
       .catch((error: Error) => { if (!controller.signal.aborted) setLinkError(error.message); });
     return () => controller.abort();
@@ -228,12 +258,14 @@ export function App() {
   async function loadMore() {
     if (!cursor || moreLoading) return;
     const version = loadVersion.current;
+    const readRevision = reactions.readRevision();
     setMoreLoading(true);
     setMoreError('');
     try {
       const page = await request<FeedPage>(`/api/posts?${feedQuery}&cursor=${encodeURIComponent(cursor)}`);
       if (loadVersion.current !== version) return;
-      setPosts((previous) => [...previous, ...page.posts.filter((post) => !previous.some((item) => item.id === post.id))]);
+      setPosts((previous) => [...previous, ...page.posts.filter((post) => !previous.some((item) => item.id === post.id))
+        .map(post => withRecentReactions(post, readRevision))]);
       setCursor(page.nextCursor ?? null);
     } catch (reason) {
       if (loadVersion.current === version) setMoreError((reason as Error).message);
@@ -328,6 +360,21 @@ export function App() {
       .sort((first, second) => second.createdAt - first.createdAt));
   }
 
+  function updatePostFields(id: string, fields: Partial<Pick<Post, 'score' | 'vote' | 'saved' | 'commentCount'>>, savedPost?: Post) {
+    const patch = (post: Post) => post.id === id ? { ...post, ...fields } : post;
+    const search = savedSearch.current;
+    setLinked(previous => previous ? patch(previous) : null);
+    setPosts(previous => {
+      const updated = previous.map(patch);
+      if (savedPost && fields.saved && search != null && !previous.some(post => post.id === id) &&
+        matchesSearch(savedPost, byId.get(savedPost.community)?.name ?? '', search)) {
+        updated.unshift(patch(withRecentReactions(savedPost, 0)));
+      }
+      return updated;
+    });
+    setRemoteClips(previous => previous.map(patch));
+  }
+
   function addPost(post: Post) {
     updatePost(post);
     changeCommunity(post.community);
@@ -383,19 +430,36 @@ export function App() {
     } catch (error) { setFeedback((error as Error).message); }
   }
 
-  async function vote(post: Post, value: Vote) {
-    if (voting.current.has(post.id)) return;
-    voting.current.add(post.id);
-    setVotingIds([...voting.current]);
-    try {
-      updatePost(await send<Post>(`/api/posts/${post.id}/vote`, 'PUT', { value }));
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) canParticipate(() => void vote(post, value), true);
-      else setFeedback((error as Error).message);
-    } finally {
-      voting.current.delete(post.id);
-      setVotingIds([...voting.current]);
+  function togglePostReaction(post: Post, reaction: PostReaction) {
+    if (account && !account.verified) { openAccount(); return; }
+    const path = reactionPath(post.id, reaction);
+    const baseline = reaction === 'vote' ? post.vote : Boolean(post.saved);
+    const current = reactions.optimistic(path, baseline);
+    const desired = reaction === 'vote' ? (current === 1 ? 0 : 1) : !current;
+
+    function enqueue(actor: Account, value: Vote | boolean, settled?: Vote | boolean) {
+      if (!actor.verified) {
+        setFeedback('Verify your email on your profile to give Moxies and save posts.');
+        return;
+      }
+      reactions.enqueue({
+        path, accountId: actor.id, baseline: settled, desired: value,
+        write: async (next, signal) => {
+          const result = await send<Post>(path, 'PUT', reaction === 'vote' ? { value: next } : { saved: next }, signal);
+          return reaction === 'vote' ? { value: result.vote, count: result.score } : { value: Boolean(result.saved) };
+        },
+        onConfirmed: result => {
+          if (reaction === 'vote') updatePostFields(post.id, { vote: result.value as Vote, score: result.count ?? post.score });
+          else updatePostFields(post.id, { saved: result.value === true }, post);
+        },
+        onError: (error, intended) => {
+          if (error instanceof ApiError && error.status === 401) canParticipate(next => enqueue(next, intended), true);
+          else setFeedback((error as Error).message);
+        },
+      });
     }
+
+    if (canParticipate(next => enqueue(next, desired)) && account) enqueue(account, desired, baseline);
   }
 
   async function share(post: Post) {
@@ -411,23 +475,14 @@ export function App() {
   }
 
   function actions(post: Post): PostActions {
+    const vote = reactions.optimistic(reactionPath(post.id, 'vote'), post.vote);
+    const savedPost = platform ? Boolean(post.saved) : saved.includes(post.id);
     return {
-      saved: platform ? Boolean(post.saved) : saved.includes(post.id),
-      voting: votingIds.includes(post.id),
-      onVote: (item, value) => {
-        if (account && !account.verified) { openAccount(); return; }
-        const resume = () => void vote(item, value);
-        if (canParticipate(resume)) resume();
-      },
-      onSave: (item) => {
-        if (account && !account.verified) { openAccount(); return; }
-        const resume = () => void send<Post>(`/api/posts/${item.id}/bookmark`, 'PUT', { saved: !item.saved })
-          .then(updatePost).catch((error: Error) => {
-            if (error instanceof ApiError && error.status === 401) canParticipate(resume, true);
-            else setFeedback(error.message);
-          });
-        if (canParticipate(resume)) resume();
-      },
+      vote,
+      score: post.score + vote - post.vote,
+      saved: reactions.optimistic(reactionPath(post.id, 'bookmark'), savedPost),
+      onVote: () => togglePostReaction(post, 'vote'),
+      onSave: () => togglePostReaction(post, 'bookmark'),
       onShare: (item) => void share(item),
     };
   }
@@ -540,7 +595,8 @@ export function App() {
           }}><ArrowLeft size={17} aria-hidden="true" /> Back to feed</a>
           {linkError ? <p className="empty" role="alert">{linkError}</p> : openPost && openCommunity
             ? <PostPage key={openPost.id} post={openPost} community={openCommunity} actions={actions(openPost)} accountId={account?.id} refreshToken={reload}
-              onUpdated={updatePost} platform={platform} onParticipate={canParticipate} />
+              onUpdated={(post) => updatePostFields(post.id, { commentCount: post.commentCount })}
+              platform={platform} onParticipate={canParticipate} reactions={reactions} />
             : <p className="empty" role="status">Loading post…</p>}
         </main> : <main className="feed" id="feed">
           {mobile && <div className="mobile-feed-tabs" role="group" aria-label="Feed views">

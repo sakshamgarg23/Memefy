@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react';
 import { Bookmark, Download, Heart, MessageCircle, Play, Share2 } from 'lucide-react';
-import { ApiError, type Comment, type Community, type Post, type Vote, postPath, request, send, timeAgo } from './community';
+import { ApiError, type Account, type Comment, type Community, type Post, type Vote, postPath, request, send, timeAgo } from './community';
 import { AuthorName } from './Profile';
 import { GifPicker } from './GifPicker';
 import { klipyCustomerId, klipyGifs, klipySlugKey, registerKlipyShare, type KlipyGif } from './klipy';
+import type { OptimisticReactions } from './useOptimisticReactions';
+import { playPostVideoInView } from './postVideoPlayback';
 
 export function CommunityIcon({ id, name }: { id: string; name: string }) {
   return <span aria-hidden="true" className={`community-icon tone-${id}`}>{name[0]}</span>;
@@ -13,15 +15,13 @@ export function PostMedia({ post, detail = false, onOpen }: {
   post: Post; detail?: boolean; onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const [failed, setFailed] = useState(false);
+  const [videoRatio, setVideoRatio] = useState<number>();
   const player = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     const video = player.current;
-    if (!video || !('IntersectionObserver' in window)) return;
-    const observer = new IntersectionObserver(([entry]) => { if (entry && !entry.isIntersecting) video.pause(); });
-    observer.observe(video);
-    return () => observer.disconnect();
-  }, [post.id, failed]);
+    if (video) return playPostVideoInView(video);
+  }, [post.media, failed]);
 
   if (failed) {
     return (
@@ -33,9 +33,11 @@ export function PostMedia({ post, detail = false, onOpen }: {
   }
   if (post.kind === 'video') {
     return (
-      <div className={`post-media post-media-video ${detail ? 'post-media-detail' : ''}`}>
-        <video ref={player} src={post.media} poster={post.poster ?? undefined} controls playsInline preload={detail ? 'metadata' : 'none'}
-          aria-label={post.alt} onError={() => setFailed(true)} />
+      <div className="post-media post-media-video" style={{ '--video-ratio': videoRatio } as CSSProperties}>
+        <video ref={player} src={post.media} poster={post.poster ?? undefined} controls muted playsInline preload={detail ? 'metadata' : 'none'}
+          aria-label={post.alt} onError={() => setFailed(true)} onLoadedMetadata={({ currentTarget }) => {
+            if (currentTarget.videoWidth && currentTarget.videoHeight) setVideoRatio(currentTarget.videoWidth / currentTarget.videoHeight);
+          }} />
       </div>
     );
   }
@@ -46,10 +48,11 @@ export function PostMedia({ post, detail = false, onOpen }: {
 }
 
 export interface PostActions {
+  vote: Vote;
+  score: number;
   saved: boolean;
-  voting: boolean;
-  onVote: (post: Post, direction: Vote) => void;
-  onSave: (post: Post) => void;
+  onVote: () => void;
+  onSave: () => void;
   onShare: (post: Post) => void;
 }
 
@@ -60,9 +63,9 @@ function PostToolbar({ post, actions, onOpen }: {
     <div className="post-actions">
       <div className="post-actions-group">
         <button className="action-button moxie-action" type="button"
-          aria-label={`${post.vote === 1 ? 'Remove your Moxie' : 'Give a Moxie'} (${post.score} total)`}
-          aria-pressed={post.vote === 1} disabled={actions.voting} onClick={() => actions.onVote(post, post.vote === 1 ? 0 : 1)}>
-          <Heart size={19} aria-hidden="true" /> <span>{post.score} Moxies</span>
+          aria-label={`${actions.vote === 1 ? 'Remove your Moxie' : 'Give a Moxie'} (${actions.score} total)`}
+          aria-pressed={actions.vote === 1} onClick={actions.onVote}>
+          <Heart size={19} aria-hidden="true" /> <span>{actions.score} Moxies</span>
         </button>
         <a className="action-button" href={onOpen ? `${postPath(post.id)}#comments` : '#comments'}
           aria-label={`Comments on ${post.title} (${post.commentCount} total)`} onClick={onOpen}>
@@ -78,7 +81,7 @@ function PostToolbar({ post, actions, onOpen }: {
           <Share2 size={19} aria-hidden="true" /> <span>Share</span>
         </button>
         <button className="action-button save-action" type="button" aria-pressed={actions.saved}
-          aria-label={actions.saved ? 'Remove saved post' : 'Save post'} onClick={() => actions.onSave(post)}>
+          aria-label={actions.saved ? 'Remove saved post' : 'Save post'} onClick={actions.onSave}>
           <Bookmark size={19} aria-hidden="true" />
           <span>{actions.saved ? 'Saved' : 'Save'}</span>
         </button>
@@ -134,17 +137,19 @@ function orderComments(comments: Comment[]) {
   return ordered;
 }
 
-export function PostPage({ post, community, actions, accountId, onUpdated, platform, onParticipate, refreshToken }: {
+export function PostPage({ post, community, actions, accountId, onUpdated, platform, onParticipate, refreshToken, reactions }: {
   post: Post;
   community: Community;
   actions: PostActions;
   accountId?: string;
   onUpdated: (post: Post) => void;
   platform: boolean;
-  onParticipate: (resume?: () => void, expired?: boolean) => boolean;
+  onParticipate: (resume?: (account: Account) => void, expired?: boolean) => boolean;
   refreshToken: number;
+  reactions: OptimisticReactions;
 }) {
   const [comments, setComments] = useState<Comment[] | null>(null);
+  const [commentsReadRevision, setCommentsReadRevision] = useState(0);
   const [draft, setDraft] = useState('');
   const [replyTo, setReplyTo] = useState<Comment | null>(null);
   const commentInput = useRef<HTMLTextAreaElement>(null);
@@ -160,7 +165,6 @@ export function PostPage({ post, community, actions, accountId, onUpdated, platf
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const [reportStatus, setReportStatus] = useState('');
-  const [liking, setLiking] = useState<string | null>(null);
   const [likeError, setLikeError] = useState('');
   const [reload, setReload] = useState(0);
   const url = `/api/posts/${post.id}/comments`;
@@ -193,9 +197,11 @@ export function PostPage({ post, community, actions, accountId, onUpdated, platf
   useEffect(() => {
     const controller = new AbortController();
     const revision = commentRevision.current;
+    const readRevision = reactions.readRevision();
     request<Comment[]>(url, { signal: controller.signal }).then((result) => {
       if (controller.signal.aborted || revision !== commentRevision.current) return;
       setComments(result);
+      setCommentsReadRevision(readRevision);
       setGifSlugs([...new Set(result.flatMap((comment) => comment.gifSlug ? [comment.gifSlug] : []))].join(','));
     }).catch((reason: Error) => { if (!controller.signal.aborted) setLoadingError(reason.message); });
     return () => controller.abort();
@@ -238,17 +244,24 @@ export function PostPage({ post, community, actions, accountId, onUpdated, platf
     }
   }
 
-  async function likeComment(comment: Comment) {
-    setLiking(comment.id);
+  function likeComment(path: string, baseline: boolean) {
     setLikeError('');
-    try {
-      const reaction = await send<{ liked: boolean; likes: number }>(`${url}/${comment.id}/like`, 'PUT', { liked: !comment.liked });
-      commentRevision.current++;
-      setComments((existing) => existing?.map((item) => item.id === comment.id ? { ...item, ...reaction } : item) ?? null);
-    } catch (reason) {
-      if (reason instanceof ApiError && reason.status === 401) onParticipate(() => void likeComment(comment), true);
-      else setLikeError((reason as Error).message);
-    } finally { setLiking(null); }
+    const desired = !reactions.optimistic(path, baseline);
+    function enqueue(owner: string, value: boolean, confirmed?: boolean) {
+      reactions.enqueue({
+        path, accountId: owner, baseline: confirmed, desired: value,
+        write: async (next, signal) => {
+          const result = await send<{ liked: boolean; likes: number }>(path, 'PUT', { liked: next }, signal);
+          return { value: result.liked, count: result.likes };
+        },
+        onError: (error, intended) => {
+          if (error instanceof ApiError && error.status === 401) onParticipate(next => enqueue(next.id, intended === true), true);
+          else setLikeError((error as Error).message);
+        },
+      });
+    }
+    if (accountId) enqueue(accountId, desired, baseline);
+    else onParticipate(next => enqueue(next.id, desired));
   }
 
   return (
@@ -298,6 +311,11 @@ export function PostPage({ post, community, actions, accountId, onUpdated, platf
           <ul className="comment-list">
             {orderComments(comments).map((comment) => {
               const gif = comment.gifSlug ? commentGifs.get(klipySlugKey(comment.gifSlug)) : undefined;
+              const likePath = `${url}/${comment.id}/like`;
+              const confirmed = reactions.confirmedAfter(likePath, commentsReadRevision);
+              const baseline = confirmed ? confirmed.value === true : Boolean(comment.liked);
+              const liked = reactions.optimistic(likePath, baseline);
+              const count = (confirmed?.count ?? comment.likes ?? 0) + Number(liked) - Number(baseline);
               return <li key={comment.id} id={`comment-${comment.id}`} className={comment.parentId ? 'comment-reply' : undefined}>
                 <div><strong><AuthorName id={comment.authorId} name={comment.author} /></strong><span>{timeAgo(comment.createdAt)}</span></div>
                 {comment.parentAuthor && <p className="comment-parent">In reply to {comment.parentAuthor}</p>}
@@ -310,11 +328,9 @@ export function PostPage({ post, community, actions, accountId, onUpdated, platf
                 <div className="comment-reply-action">
                   <button type="button" className="text-button" aria-label={`Reply to ${comment.author}`} disabled={sending}
                     onClick={() => { setReplyTo(comment); commentInput.current?.focus(); }}>Reply</button>
-                  {platform && <button type="button" className="text-button comment-like" aria-label={comment.liked ? 'Unlike comment' : 'Like comment'}
-                    aria-pressed={Boolean(comment.liked)} disabled={liking !== null} onClick={() => {
-                      const resume = () => void likeComment(comment);
-                      if (onParticipate(resume)) resume();
-                    }}><Heart size={15} aria-hidden="true" /> {comment.likes ?? 0}</button>}
+                  {platform && <button type="button" className="text-button comment-like" aria-label={liked ? 'Unlike comment' : 'Like comment'}
+                    aria-pressed={liked} onClick={() => likeComment(likePath, baseline)}>
+                    <Heart size={15} aria-hidden="true" /> {count}</button>}
                 </div>
               </li>;
             })}
