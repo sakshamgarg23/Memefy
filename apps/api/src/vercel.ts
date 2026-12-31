@@ -1,11 +1,39 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { createGunzip } from 'node:zlib';
+import { waitUntil } from '@vercel/functions';
 import { openPlatformDatabase } from '../../../packages/database/dist/index.js';
 import { buildApi } from './app.js';
 import { communityRoutes } from './community.js';
 import { loadConfig, r2Settings } from './config.js';
 import { brevoMailer } from './mailbox.js';
 import { managedAuth } from './neon-auth.js';
+
+let ffmpegPromise: Promise<string> | undefined;
+
+function getFFmpeg() {
+  if (process.env.MEMEIFY_FFMPEG_PATH) return Promise.resolve(process.env.MEMEIFY_FFMPEG_PATH);
+  ffmpegPromise ??= (async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'memeify-ffmpeg-'));
+    const binary = join(directory, 'ffmpeg');
+    try {
+      await pipeline(createReadStream(new URL('../bin/ffmpeg.gz', import.meta.url)), createGunzip(),
+        createWriteStream(binary, { mode: 0o700, flags: 'wx' }));
+      return binary;
+    } catch (error) {
+      await rm(directory, { recursive: true, force: true }).catch(() => {});
+      throw error;
+    }
+  })().catch(error => {
+    ffmpegPromise = undefined;
+    throw error;
+  });
+  return ffmpegPromise;
+}
 
 async function createApp() {
   const config = loadConfig({ ...process.env, DB_POOL_SIZE: process.env.DB_POOL_SIZE ?? '2' });
@@ -36,6 +64,11 @@ async function createApp() {
       processMedia: false,
       uploadsAvailable: false,
       r2: r2Settings(env),
+      backgroundVideo: {
+        ffmpeg: getFFmpeg,
+        defer: waitUntil,
+        cronSecret: process.env.CRON_SECRET,
+      },
       listCategories: database.listCategories,
       adminPassword: env.MEMEIFY_ADMIN_PASSWORD,
       mailer: brevoMailer(env.BREVO_SMTP_LOGIN, env.BREVO_SMTP_KEY, env.MEMEIFY_MAIL_FROM),

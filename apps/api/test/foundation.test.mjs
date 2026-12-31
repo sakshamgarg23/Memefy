@@ -93,9 +93,9 @@ test('only published inline video redirects use shared caching and stable signat
   const app = buildApi({ database: { async close() {} } });
   context.after(() => app.close());
   await app.register(async scope => communityRoutes(scope, {
-    pool: { async query(sql) {
-      assert.match(sql, /hidden_at is null and published/);
-      return { rowCount: published ? 1 : 0 };
+    pool: { async query(sql, args) {
+      assert.match(sql, /hidden_at is null and p\.published/);
+      return { rows: published ? [{ name: args[1] }] : [] };
     } },
     dataDir: '.', secure: true, processMedia: false, listCategories: async () => [],
     r2: { accountId: 'test-account', bucket: 'test-media', accessKeyId: 'test-key', secretAccessKey: 'test-secret' },

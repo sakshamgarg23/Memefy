@@ -198,11 +198,13 @@ export const mediaJobs = pgTable('media_jobs', {
   post: varchar('post', { length: 96 }).primaryKey().references(() => posts.id, { onDelete: 'cascade' }),
   owner: uuid('owner').references(() => accounts.id, { onDelete: 'cascade' }),
   source: text('source').notNull(),
+  storage: text('storage').notNull().default('local'),
   status: text('status').notNull().default('queued'),
   attempts: integer('attempts').notNull().default(0),
   availableAt: time('available_at').notNull(),
   claim: uuid('claim'),
 }, (t) => [
   check('media_jobs_status', sql`${t.status} in ('queued','processing','ready','failed')`),
+  check('media_jobs_storage', sql`${t.storage} in ('local','r2')`),
   index('media_jobs_available').on(t.availableAt).where(sql`${t.status} in ('queued','processing')`),
 ]);

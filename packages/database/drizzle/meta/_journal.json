@@ -85,6 +85,13 @@
       "when": 1798680000000,
       "tag": "0011_community_membership",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798735000000,
+      "tag": "0012_cloud_video_jobs",
+      "breakpoints": true
     }
   ]
 }

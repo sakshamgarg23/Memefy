@@ -51,9 +51,13 @@ Nginx forwards the site and API to Fastify. PostgreSQL stores accounts, posts, c
 
 The API validates uploaded media and puts it in a pending queue. The FFmpeg worker prepares images, MP4 clips, and video posters, then publishes the post. It retries failed jobs once. Clip renditions use the first 60 seconds and GIFs the first 15 seconds. Docker Compose keeps PostgreSQL and media in persistent local volumes.
 
+On Vercel, images continue to publish directly. R2 videos are queued in PostgreSQL and processed after the upload response. The background task publishes a fast-start MP4 and JPEG poster together and keeps the private original. Apply migration `0012_cloud_video_jobs` before deploying and set the Vercel `CRON_SECRET` environment variable to enable daily recovery for interrupted jobs. After deployment, use **Optimize older videos** in `/admin` to queue existing R2 videos without thumbnails. Existing posts stay visible while they are processed.
+
 ## Verify the release
 
 Run `pnpm test:platform` after a build. Run `pnpm test:db` against a disposable migrated PostgreSQL database. Run the feed check against your own local or staging server.
+
+Run `pnpm --filter @memeify/api test:media` against the same disposable database with FFmpeg on `PATH` to exercise the cloud video queue, renditions, retries, and older uploads against simulated R2 storage.
 
 ```powershell
 node scripts/load-feed.mjs http://127.0.0.1:8080 50 15

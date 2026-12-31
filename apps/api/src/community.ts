@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { cloudVideoJobs } from './cloud-video.js';
 import { leaderboard } from './leaderboard.js';
 import { checkCommunityPosting, registerCommunities, writeInCommunity } from './communities.js';
 import type { Mailer } from './mailbox.js';
@@ -26,6 +27,7 @@ interface Options {
   processMedia: boolean;
   uploadsAvailable?: boolean;
   r2?: Parameters<typeof r2Storage>[0];
+  backgroundVideo?: { ffmpeg: string | (() => Promise<string>); defer: (work: Promise<unknown>) => void; cronSecret?: string };
   adminPassword?: string;
   klipyAppKey?: string | (() => string | null);
   listCategories: () => Promise<{ id: string; name: string; description: string }[]>;
@@ -36,6 +38,10 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
   const auth = identity(pool, secure, options.adminPassword, options.mailer, options.managed);
   const store = posts(pool);
   const r2 = options.r2 && r2Storage(options.r2);
+  const backgroundVideo = options.backgroundVideo;
+  const videos = r2 && backgroundVideo && cloudVideoJobs(pool, r2, backgroundVideo.ffmpeg, (job, error) => {
+    app.log.warn({ post: job.post, attempt: job.attempts, failure: (error as { code?: string })?.code }, 'Video processing attempt failed');
+  });
   const uploads = join(options.dataDir, 'uploads');
   const gifAppKey = () => typeof options.klipyAppKey === 'function' ? options.klipyAppKey() : options.klipyAppKey;
   let uploading = 0;
@@ -48,6 +54,12 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     return { communities, ...page, clips };
   };
   const publicFeed = new Map<string, { expiresAt: number; page: ReturnType<typeof loadFeed> }>();
+
+  function scheduleVideo(work: Promise<boolean>) {
+    backgroundVideo?.defer(work.then(published => {
+      if (published) publicFeed.clear();
+    }, () => app.log.error('Video processing could not update its queue')));
+  }
 
   async function writeGuard(request: FastifyRequest) {
     const { headers } = request;
@@ -139,7 +151,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     if (!record) throw new HttpError(404, 'This profile is unavailable.');
     const { board_unlocked, ...profile } = record;
     const owner = viewer?.id === id;
-    const [recentPosts, recentComments, totals, removals] = await Promise.all([
+    const [recentPosts, recentComments, totals, removals, uploads] = await Promise.all([
       pool.query(`select id,title,kind,(case when kind='image' then media else poster end) as preview,alt,score,
         created_at::float8 as "createdAt" from posts where author_account=$1 and published and hidden_at is null
         order by created_at desc,id desc limit 24`, [id]),
@@ -159,10 +171,17 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
       owner ? pool.query<{ id: string; title: string }>(
         'select id,title from posts where author_account=$1 and hidden_at is not null ' +
         'and community_removal_reason is not null order by hidden_at desc limit 24', [id]) : undefined,
+      owner && videos ? pool.query<{ id: string; title: string; status: string; available_at: string }>(`
+        select p.id,p.title,j.status,j.available_at from posts p join media_jobs j on j.post=p.id
+        where j.owner=$1 and j.storage='r2' and not p.published and p.hidden_at is null and j.status<>'ready'
+        order by p.created_at desc,p.id desc limit 12`, [id]) : undefined,
     ]);
     const { weeklyRank, ...stats } = totals.rows[0]!;
+    const pending = uploads?.rows.find(job => job.status !== 'failed' && Number(job.available_at) <= Date.now());
+    if (videos && pending) scheduleVideo(videos.runUpload(pending.id));
     return { ...profile, posts: recentPosts.rows, comments: recentComments.rows, stats,
-      ...(owner ? { weeklyRank, communityRemovals: removals?.rows ?? [] } : {}) };
+      ...(owner ? { weeklyRank, communityRemovals: removals?.rows ?? [],
+        videoUploads: uploads?.rows.map(({ id, title, status }) => ({ id, title, status })) } : {}) };
   });
 
   app.get('/api/posts', async (request) => {
@@ -290,13 +309,36 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     const account = await auth.session(request);
     const admin = await auth.session(request, true);
     const { id } = parse(params, request.params);
-    const { rows: [job] } = await pool.query<{ status: string }>(
-      'select status from media_jobs where post=$1 and (owner=$2 or (owner is null and $3))',
+    const { rows: [job] } = await pool.query<{ status: string; storage: string; available_at: string }>(
+      'select status,storage,available_at from media_jobs where post=$1 and (owner=$2 or (owner is null and $3))',
       [id, account?.id ?? null, Boolean(admin)]);
     if (!job) throw new HttpError(404, 'Upload not found.');
+    if (videos && job.storage === 'r2' && (job.status === 'queued' || job.status === 'processing') && Number(job.available_at) <= Date.now()) {
+      scheduleVideo(videos.runUpload(id));
+    }
     const post = job.status === 'ready' ? await store.find(id, account?.id ?? auth.visitor(request, reply)) : undefined;
     return { status: job.status, post };
   });
+
+  if (videos) {
+    app.post('/api/admin/videos/backfill', async (request, reply) => {
+      await auth.requireAdmin(request);
+      await auth.limit(reply, 'operator-video-backfill', 12, 60_000);
+      const queued = await videos.enqueueBackfill();
+      scheduleVideo(videos.drain());
+      return reply.code(202).send({ queued });
+    });
+
+    app.get('/api/internal/video-recovery', async (request, reply) => {
+      const secret = backgroundVideo?.cronSecret;
+      const header = request.headers.authorization;
+      if (!secret || !header || !timingSafeEqual(Buffer.from(digest(header), 'hex'), Buffer.from(digest(`Bearer ${secret}`), 'hex'))) {
+        throw new HttpError(401, 'Unauthorized.');
+      }
+      scheduleVideo(videos.drain());
+      return reply.code(202).send({ ok: true });
+    });
+  }
 
   if (r2) {
     const cloudFile = z.object({ type: z.enum(uploadTypes), asAdmin: z.boolean().default(false) });
@@ -328,20 +370,37 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
       const name = `${id}.${uploadExtensions[type]}`;
       const media = '/api/media/r2/' + name;
       await auth.limit(reply, 'upload:r2:finish:' + author.key, 24, 600_000);
-      const existing = () => pool.query(
-        'select 1 from posts where id=$1 and author_account is not distinct from $2 and media=$3',
-        [id, author.id, media]);
-      if ((await existing()).rowCount) return store.find(id, author.id);
+      const existing = async () => (await pool.query<{ published: boolean }>(
+        `select p.published from posts p left join media_jobs j on j.post=p.id and j.storage='r2' and j.source=$4
+          where p.id=$1 and p.author_account is not distinct from $2 and (p.media=$3 or j.post is not null)`,
+        [id, author.id, media, name])).rows[0];
+      async function respond(published: boolean, created = false) {
+        if (!published) {
+          if (videos) scheduleVideo(videos.runUpload(id));
+          return reply.code(202).send({ id, status: 'queued' });
+        }
+        publicFeed.clear();
+        return reply.code(created ? 201 : 200).send(await store.find(id, author.id));
+      }
+      const prior = await existing();
+      if (prior) return respond(prior.published);
       await checkCommunityPosting(pool, community, author.id);
       const kind = await r2.publish(author.key, name, type);
+      const queued = kind === 'video' && Boolean(videos);
       try {
         const inserted = await writeInCommunity(pool, community, author.id, client => client.query(`
+          with inserted as (
           insert into posts(id,title,community,author,body,kind,media,alt,tags,created_at,published,author_account)
-          values($1,$2,$3,$4,$5,$6,$7,$8,'',$9,true,$10) on conflict(id) do nothing returning id`,
-        [id, title, community, author.handle, body, kind, media, alt || title, Date.now(), author.id]));
-        if (!inserted.rowCount && !(await existing()).rowCount) throw new HttpError(409, 'This upload is unavailable.');
-        publicFeed.clear();
-        return reply.code(inserted.rowCount ? 201 : 200).send(await store.find(id, author.id));
+          values($1,$2,$3,$4,$5,$6,$7,$8,'',$9,not $11::boolean,$10) on conflict(id) do nothing returning id
+          ), job as (
+            insert into media_jobs(post,owner,source,available_at,storage)
+              select id,$10,$12,$9,'r2' from inserted where $11::boolean
+          ) select id from inserted`,
+        [id, title, community, author.handle, body, kind, media, alt || title, Date.now(), author.id, queued, name]));
+        if (inserted.rowCount) return respond(!queued, true);
+        const duplicate = await existing();
+        if (!duplicate) throw new HttpError(409, 'This upload is unavailable.');
+        return respond(duplicate.published);
       } catch (error) {
         if ((error as { code?: string })?.code === '23503') throw new HttpError(400, 'Choose a community.');
         throw error;
@@ -351,10 +410,13 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     app.get('/api/media/r2/:name', { exposeHeadRoute: true }, async (request, reply) => {
       const { name } = parse(z.object({ name: z.string().regex(uploadName) }), request.params);
       const { download } = parse(z.object({ download: z.literal('1').optional() }), request.query);
-      const { rowCount } = await pool.query('select 1 from posts where (media=$1 or poster=$1) and hidden_at is null and published',
-        ['/api/media/r2/' + name]);
-      if (!rowCount) throw new HttpError(404, 'Media not found.');
-      const delivery = await r2.download(name, request.method === 'HEAD', download === '1');
+      const { rows: [target] } = await pool.query<{ name: string }>(`select
+        case when p.media=$1 or p.poster=$1 then $2::text else substring(p.media from length('/api/media/r2/')+1) end as name
+        from posts p where p.hidden_at is null and p.published and (p.media=$1 or p.poster=$1 or exists (
+          select 1 from media_jobs j where j.post=p.id and j.storage='r2' and j.status='ready' and j.source=$2
+        )) limit 1`, ['/api/media/r2/' + name, name]);
+      if (!target || !uploadName.test(target.name)) throw new HttpError(404, 'Media not found.');
+      const delivery = await r2.download(target.name, request.method === 'HEAD', download === '1');
       // A short TTL bounds how long a newly moderated video's redirect remains in the edge cache.
       if (delivery.playback) reply.header('Vercel-CDN-Cache-Control', 'public, s-maxage=20');
       return reply.header('Referrer-Policy', 'no-referrer').redirect(delivery.url);
@@ -481,6 +543,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
       lastDay[type] += row.total;
     }
     return { asOf, registeredUsers: accountCount.rows[0]!.total, online, lastDay, communities, processesUploads: options.processMedia,
+      cloudVideoUploads: Boolean(videos),
       signals: rows.filter((row) => row.reason && row.reason !== unconfirmed) };
   });
   app.get('/api/admin/reports', async (request) => {

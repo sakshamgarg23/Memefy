@@ -2,14 +2,17 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "installCommand": "npx --yes pnpm@11.24.0 install --frozen-lockfile --config.node-linker=hoisted",
-  "buildCommand": "npx --yes pnpm@11.24.0 run build:vercel",
+  "buildCommand": "sh scripts/install-vercel-ffmpeg.sh && npx --yes pnpm@11.24.0 run build:vercel",
   "outputDirectory": "dist-site",
   "regions": ["sin1"],
   "functions": {
     "api/serverless.mjs": {
+      "maxDuration": 300,
+      "includeFiles": "apps/api/bin/ffmpeg.gz",
       "excludeFiles": "**/.env*"
     }
   },
+  "crons": [{ "path": "/api/internal/video-recovery", "schedule": "17 2 * * *" }],
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api/serverless" },
     { "source": "/health/:path*", "destination": "/api/serverless" },

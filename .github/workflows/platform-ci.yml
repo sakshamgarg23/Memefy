@@ -49,6 +49,13 @@ jobs:
           wait "$second" || result=1
           exit "$result"
       - run: pnpm test:db
+      - name: Test background video processing
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          pnpm --filter @memeify/api test:media
       - run: docker compose config --quiet
 
   compose-smoke:

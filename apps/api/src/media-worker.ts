@@ -69,7 +69,7 @@ try {
       const claim = randomUUID();
       const now = Date.now();
       const { rows: [job] } = await pool.query<{ post: string; source: string; attempts: number }>(`
-        with next as (select post from media_jobs where status in ('queued','processing') and available_at <= $1
+        with next as (select post from media_jobs where storage='local' and status in ('queued','processing') and available_at <= $1
           order by available_at,post for update skip locked limit 1)
         update media_jobs j set status='processing',attempts=attempts+1,available_at=$2,claim=$3
         from next where j.post=next.post returning j.post,j.source,j.attempts`, [now, now + 120_000, claim]);

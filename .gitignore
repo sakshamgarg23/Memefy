@@ -5,6 +5,7 @@ dist-site/
 .vercel/
 /.neon
 apps/*/dist/
+/apps/api/bin/ffmpeg.gz
 packages/*/dist/
 .env*
 !.env.example

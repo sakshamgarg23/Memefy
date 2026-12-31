@@ -1,1 +1,2 @@
 infrastructure/docker/*.sh text eol=lf
+scripts/install-vercel-ffmpeg.sh text eol=lf

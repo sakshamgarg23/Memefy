@@ -13,6 +13,7 @@ interface Profile {
   avatarId: string;
   weeklyRank?: number | null;
   communityRemovals?: { id: string; title: string }[];
+  videoUploads?: { id: string; title: string; status: 'queued' | 'processing' | 'failed' }[];
   stats: { posts: number; moxies: number; comments: number };
   posts: { id: string; title: string; kind: 'image' | 'video'; preview: string | null; score: number }[];
   comments: { id: string; post: string; title: string; body: string; hasGif: boolean; createdAt: number }[];
@@ -54,6 +55,7 @@ export function ProfilePage({ id, refreshToken, account, onAccount, onSignOut, o
   const backButton = useRef<HTMLButtonElement>(null);
   const owner = account?.id === id ? account : null;
   const isOwner = Boolean(owner);
+  const processingVideos = isOwner && Boolean(profile?.videoUploads?.some(upload => upload.status !== 'failed'));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -62,6 +64,14 @@ export function ProfilePage({ id, refreshToken, account, onAccount, onSignOut, o
       .catch((reason: Error) => { if (!controller.signal.aborted) setError(reason.message); });
     return () => controller.abort();
   }, [id, isOwner, attempt, refreshToken]);
+
+  useEffect(() => {
+    if (!processingVideos || error) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') setAttempt(value => value + 1);
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [processingVideos, error]);
 
   function toggleSettings(open: boolean) {
     const url = new URL(location.href);
@@ -161,6 +171,12 @@ export function ProfilePage({ id, refreshToken, account, onAccount, onSignOut, o
       </div>
       <div className="profile-panel" role="tabpanel" id={`${tabId}-panel-Posts`} aria-labelledby={`${tabId}-Posts`}
         tabIndex={0} hidden={activeTab !== 'Posts'}>
+        {isOwner && activeTab === 'Posts' && Boolean(profile.videoUploads?.length) && <ul className="profile-posts" aria-label="Video uploads">
+          {profile.videoUploads?.map(upload => <li key={upload.id} className="profile-post-label">
+            <strong>{upload.title}</strong>
+            <span>{upload.status === 'failed' ? 'Processing failed. Try uploading the video again.' : 'Processing video…'}</span>
+          </li>)}
+        </ul>}
         {activeTab === 'Posts' && (profile.posts.length === 0
           ? <p className="profile-empty">No public posts yet.</p>
           : <ul className="profile-posts">{profile.posts.map(post => <li key={post.id}>

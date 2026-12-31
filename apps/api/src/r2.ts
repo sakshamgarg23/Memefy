@@ -1,4 +1,4 @@
-import { CopyObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { detectMedia } from '../../../site/server/media.mjs';
 import { HttpError } from './identity.js';
@@ -69,5 +69,25 @@ export function r2Storage(settings: R2Settings) {
     return { url, playback };
   }
 
-  return { upload, publish, download };
+  async function readVideo(name: string) {
+    const result = await client.send(new GetObjectCommand({ Bucket: bucket, Key: published(name) }), io());
+    if (!result.Body || !result.ContentLength || result.ContentLength > uploadLimit) {
+      if (result.Body && 'destroy' in result.Body) result.Body.destroy();
+      throw new Error('Invalid video source size.');
+    }
+    const bytes = await result.Body.transformToByteArray();
+    if (bytes.byteLength !== result.ContentLength) throw new Error('Incomplete video source.');
+    return bytes;
+  }
+
+  async function saveRendition(name: string, bytes: Buffer, type: 'video/mp4' | 'image/jpeg') {
+    await client.send(new PutObjectCommand({ Bucket: bucket, Key: published(name), Body: bytes,
+      ContentLength: bytes.length, ContentType: type, CacheControl: 'private, max-age=60' }), io());
+  }
+
+  async function removeRendition(name: string) {
+    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: published(name) }), io());
+  }
+
+  return { upload, publish, download, readVideo, saveRendition, removeRendition };
 }

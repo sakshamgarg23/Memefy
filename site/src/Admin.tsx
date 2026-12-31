@@ -23,6 +23,7 @@ interface AdminStats {
   signals: { reason: string; total: number; online: number }[];
   communities: Community[];
   processesUploads?: boolean;
+  cloudVideoUploads?: boolean;
 }
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
 
@@ -35,6 +36,7 @@ export function Admin() {
   const [publishing, setPublishing] = useState<{ community?: string } | null>(null);
   const [published, setPublished] = useState<Post | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const [backfill, setBackfill] = useState<{ busy: boolean; message: string; failed?: boolean }>({ busy: false, message: '' });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -110,6 +112,16 @@ export function Admin() {
     }
   }
 
+  async function prepareOlderVideos() {
+    setBackfill({ busy: true, message: '' });
+    try {
+      const { queued } = await send<{ queued: number }>('/api/admin/videos/backfill', 'POST', {});
+      setBackfill({ busy: false, message: queued ? `${queued} ${queued === 1 ? 'video' : 'videos'} queued.` : 'Checked for older videos and resumed any waiting jobs.' });
+    } catch (reason) {
+      setBackfill({ busy: false, message: (reason as Error).message, failed: true });
+    }
+  }
+
   return (
     <>
       <header className="site-header">
@@ -174,6 +186,13 @@ export function Admin() {
             <div className="admin-panels">
               {stats.registeredUsers != null && <AdminModeration refreshToken={refresh} refreshedAt={stats.asOf} />}
               {stats.registeredUsers != null && <AdminCommunities onCreated={() => setRefresh(previous => previous + 1)} />}
+              {stats.cloudVideoUploads && <section className="admin-panel" aria-labelledby="video-processing">
+                <h2 id="video-processing">Video processing</h2>
+                <button className="button" type="button" disabled={backfill.busy} onClick={prepareOlderVideos}>
+                  {backfill.busy ? 'Checking videos…' : 'Optimize older videos'}
+                </button>
+                {backfill.message && <p role={backfill.failed ? 'alert' : 'status'} className={backfill.failed ? 'form-error' : undefined}>{backfill.message}</p>}
+              </section>}
               <section className="admin-panel" aria-labelledby="bot-signals">
                 <h2 id="bot-signals">Bot signals</h2>
                 <p>Traffic estimates use browser check-ins, crawler signatures, and automation signals.</p>

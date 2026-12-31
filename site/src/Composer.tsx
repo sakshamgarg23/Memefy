@@ -128,21 +128,26 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
             remote.current = staged;
           }
           if (!active.current) return;
-          const post = await send<Post>(`/api/uploads/r2/${staged.id}/finish`, 'POST', {
+          const result = await send<Post | { id: string; status: 'queued' }>(`/api/uploads/r2/${staged.id}/finish`, 'POST', {
             title: form.get('title'), community: form.get('community'), body: form.get('body'), alt: form.get('alt'),
             type: staged.type, asAdmin: Boolean(asAdmin),
           });
-          if (active.current) onPublished(post);
-          return;
+          if (!active.current) return;
+          if (!('status' in result)) {
+            onPublished(result);
+            return;
+          }
+          id = result.id;
+        } else {
+          form.set('media', file);
+          const result = await send<Post | { id: string; status: 'queued' }>(asAdmin ? '/api/admin/posts' : '/api/posts', 'POST', form);
+          if (!active.current) return;
+          if (!('status' in result)) {
+            onPublished(result);
+            return;
+          }
+          id = result.id;
         }
-        form.set('media', file);
-        const result = await send<Post | { id: string; status: 'queued' }>(asAdmin ? '/api/admin/posts' : '/api/posts', 'POST', form);
-        if (!active.current) return;
-        if (!('status' in result)) {
-          onPublished(result);
-          return;
-        }
-        id = result.id;
         setQueued(id);
       }
       const deadline = Date.now() + 120_000;
@@ -156,6 +161,7 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
         if (status === 'failed') {
           setFile(null);
           setQueued(null);
+          remote.current = null;
           throw new Error('Could not process this file. Try a different image or clip.');
         }
         await new Promise((resolve) => window.setTimeout(resolve, 2000));
