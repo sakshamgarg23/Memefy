@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  ArrowLeft, ArrowUpRight, Bookmark, CircleUserRound, Flame, House, LayoutGrid, Play, Plus, RefreshCw, Search, Sticker, Trophy, Video, X,
+  ArrowLeft, ArrowUpRight, Bookmark, CircleUserRound, Flame, House, LayoutGrid, Play, Plus, RefreshCw, Search, Shuffle, Sticker, Trophy, Video, X,
 } from 'lucide-react';
-import { ApiError, type Account, type Community, type Post, type Vote, matchesSearch, postPath, profilePath, request, send, stored } from './community';
+import { ApiError, type Account, type Community, type Post, type Vote, matchesSearch, postPath, profilePath, request, send, store, stored } from './community';
 import { AccountDialog } from './Account';
 import { NeonAccountDialog } from './NeonAccount';
 import { clearNeonAccount, loadNeonAccount, neonAuth } from './neon-auth';
@@ -19,6 +19,7 @@ import { trendingScore } from './trending';
 import { Leaderboard } from './Leaderboard';
 import { LoadingSkeleton, PostSkeleton } from './Skeleton';
 import { useOptimisticReactions } from './useOptimisticReactions';
+import { pickSurprise, readSurpriseActivity, trackSurprise, type SurpriseActivity, type SurpriseSignal } from './surprise';
 import './desktop-home.css';
 const boardPath = () => /^\/leaderboard\/?$/.test(location.pathname);
 const composerPath = '/create';
@@ -63,6 +64,8 @@ export function App() {
   const [platform, setPlatform] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [guestProfileEntry, setGuestProfileEntry] = useState(false);
+  const [focusSettingsOpen, setFocusSettingsOpen] = useState(false);
   const [authenticationAvailable, setAuthenticationAvailable] = useState(true);
   const [usesNeon, setUsesNeon] = useState(false);
   const [signInError, setSignInError] = useState('');
@@ -88,11 +91,12 @@ export function App() {
   });
   const reactions = useOptimisticReactions(account?.id);
   const search = useRef<HTMLInputElement>(null);
-  const lastSurprise = useRef<string>(null);
+  const surpriseActivity = useRef(new Map<string, SurpriseActivity>());
   const byId = new Map(communities.map((community) => [community.id, community]));
   const activeCommunity = typeof view === 'object' ? byId.get(view.community) : undefined;
   const onPostList = !openId && !profileId && view !== 'leaderboard';
-  const desktopHome = !mobile && !composing && onPostList && (view === 'home' || view === 'trending');
+  const discoveryFeed = onPostList && (view === 'home' || view === 'trending');
+  const desktopHome = !mobile && !composing && discoveryFeed;
   const searchOpen = onPostList && mobileSearch;
   const openPost = linked?.id === openId ? linked : posts.find((post) => post.id === openId);
   const openCommunity = openPost && byId.get(openPost.community);
@@ -359,6 +363,7 @@ export function App() {
   function showPost(event: MouseEvent<HTMLAnchorElement>, post: Post) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
+    rememberPost(post, 'opened');
     openPostPage(post, event.currentTarget.href);
   }
 
@@ -381,11 +386,34 @@ export function App() {
     window.scrollTo(0, 0);
   }
 
+  function readActivity(accountId = account?.id) {
+    const key = 'memeify:surprise:v1:' + (accountId ?? 'guest');
+    let activity = surpriseActivity.current.get(key);
+    if (!activity) {
+      activity = readSurpriseActivity(stored<unknown>(key, []));
+      surpriseActivity.current.set(key, activity);
+    }
+    return { key, activity };
+  }
+
+  function rememberPost(post: Post, signal: SurpriseSignal, active = true, accountId = account?.id) {
+    const { key, activity } = readActivity(accountId);
+    const updated = trackSurprise(activity, post, signal, Date.now(), active);
+    surpriseActivity.current.set(key, updated);
+    store(key, updated);
+  }
+
   function surpriseMe() {
-    const pool = visible.length > 1 ? visible.filter(post => post.id !== lastSurprise.current) : visible;
-    const post = pool[Math.floor(Math.random() * pool.length)];
+    const { activity } = readActivity();
+    const candidates = visible.filter(post => byId.has(post.community));
+    const onScreen = new Set<string>();
+    for (const card of document.querySelectorAll<HTMLElement>('[data-feed-post]')) {
+      const rect = card.getBoundingClientRect();
+      if (rect.top < window.innerHeight && rect.bottom > 0) onScreen.add(card.dataset.feedPost!);
+    }
+    const post = pickSurprise(candidates, activity, Date.now(), { accountId: account?.id, onScreen });
     if (!post) return;
-    lastSurprise.current = post.id;
+    rememberPost(post, 'picked');
     openPostPage(post);
     window.requestAnimationFrame(() => document.getElementById('feed')?.focus({ preventScroll: true }));
   }
@@ -426,6 +454,7 @@ export function App() {
     if (account && !expired) return true;
     if (expired) setAccount(null);
     pendingParticipation.current = resume;
+    setGuestProfileEntry(false);
     setSigningIn(true);
     return false;
   }
@@ -433,6 +462,7 @@ export function App() {
   function dismissSignIn() {
     pendingParticipation.current = undefined;
     setSignInError('');
+    setGuestProfileEntry(false);
     setSigningIn(false);
   }
 
@@ -510,6 +540,8 @@ export function App() {
         onConfirmed: result => {
           if (reaction === 'vote') updatePostFields(post.id, { vote: result.value as Vote, score: result.count ?? post.score });
           else updatePostFields(post.id, { saved: result.value === true }, post);
+          rememberPost(post, reaction === 'vote' ? 'liked' : 'saved',
+            reaction === 'vote' ? result.value === 1 : result.value === true, actor.id);
         },
         onError: (error, intended) => {
           if (error instanceof ApiError && error.status === 401) canParticipate(next => enqueue(next, intended), true);
@@ -555,7 +587,15 @@ export function App() {
   function openAccount() {
     closeMenu();
     if (account) showProfile(account);
-    else canParticipate(mobile ? showProfile : undefined);
+    else {
+      canParticipate(mobile ? showProfile : undefined);
+      setGuestProfileEntry(true);
+    }
+  }
+
+  function openFocusSettings() {
+    dismissSignIn();
+    setFocusSettingsOpen(true);
   }
 
   function showProfile(owner: Account, settings = false) {
@@ -635,7 +675,6 @@ export function App() {
               {desktopHome && <button type="button" onClick={() => changeView('videos')}>
                 <Video size={19} aria-hidden="true" /> Videos
               </button>}
-              <FocusMode onOpen={closeMenu} onLimit={() => { closeMenu(); if (composing) closeComposer(); dismissSignIn(); }} />
             </div>
             {communities.length > 0 && (
               <div className="nav-group community-nav">
@@ -656,7 +695,8 @@ export function App() {
 
         {view === 'leaderboard' && !openId && !profileId ? <Leaderboard key={account?.id ?? 'guest'} account={account}
           onAccount={() => { if (account) showProfile(account, true); }} onCreate={createPost} /> : profileId ? <ProfilePage key={profileId} id={profileId}
-            refreshToken={reload} account={account} onAccount={updateAccount} onSignOut={signOut} /> : openId ? <main className="feed post-view" id="feed" tabIndex={-1}>
+            refreshToken={reload} account={account} onAccount={updateAccount} onSignOut={signOut}
+            onOpenFocus={openFocusSettings} /> : openId ? <main className="feed post-view" id="feed" tabIndex={-1}>
           {(linkError || !openPost || !openCommunity) && <a className="button back-to-feed" href="/" onClick={backToFeed}>
             <ArrowLeft size={17} aria-hidden="true" /> Back to feed
           </a>}
@@ -686,6 +726,8 @@ export function App() {
               <button type="button" aria-pressed={view === 'home'} onClick={() => changeView('home')}>For you</button>
               <button type="button" aria-pressed={view === 'trending'} onClick={() => changeView('trending')}>Trending</button>
             </div>}
+            {mobile && discoveryFeed && <button className="button mobile-surprise" type="button"
+              disabled={!visible.length || loading} onClick={surpriseMe}><Shuffle size={16} aria-hidden="true" /> Surprise me</button>}
             {!desktopHome && view === 'trending' && <span className="muted">Past 7 days</span>}
             <div className="feed-info">
               <span aria-live="polite">{showFeedSkeleton ? '' : loading ? 'Updating…' : `${visible.length} ${visible.length === 1 ? 'post' : 'posts'}`}</span>
@@ -767,8 +809,12 @@ export function App() {
         defaultCommunity={new URLSearchParams(location.search).get('community') ?? undefined}
         onAuthRequired={(expired) => { canParticipate(undefined, expired); }} onPublished={addPost} onClose={closeComposer} />}
       {signingIn && (usesNeon
-        ? <NeonAccountDialog initialError={signInError} onAccount={completeSignIn} onClose={dismissSignIn} />
-        : <AccountDialog available={authenticationAvailable} onAccount={completeSignIn} onClose={dismissSignIn} />)}
+        ? <NeonAccountDialog initialError={signInError} onAccount={completeSignIn} onClose={dismissSignIn}
+          onOpenFocus={guestProfileEntry ? openFocusSettings : undefined} />
+        : <AccountDialog available={authenticationAvailable} onAccount={completeSignIn} onClose={dismissSignIn}
+          onOpenFocus={guestProfileEntry ? openFocusSettings : undefined} />)}
+      <FocusMode settingsOpen={focusSettingsOpen} onCloseSettings={() => setFocusSettingsOpen(false)}
+        onLimit={() => { closeMenu(); if (composing) closeComposer(); dismissSignIn(); }} />
     </>
   );
 }

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { LogOut } from 'lucide-react';
 import { type Account, send } from './community';
 import { Modal } from './Modal';
+import { FocusSettingsButton } from './FocusMode';
 
 function MailboxFields() {
   const [email, setEmail] = useState('');
@@ -36,10 +37,11 @@ function SignInId({ value }: { value: string }) {
   </>;
 }
 
-export function AccountDialog({ available, onAccount, onClose }: {
+export function AccountDialog({ available, onAccount, onClose, onOpenFocus }: {
   available: boolean;
   onAccount: (account: Account) => void;
   onClose: () => void;
+  onOpenFocus?: () => void;
 }) {
   const [register, setRegister] = useState(false);
   const [error, setError] = useState('');
@@ -62,6 +64,7 @@ export function AccountDialog({ available, onAccount, onClose }: {
 
   if (!available) return <Modal title="Sign in" className="login-dialog" focusTitle onClose={onClose}>
     <p>This local demo is for browsing memes. To sign in or create an account, open the hosted Preview.</p>
+    {onOpenFocus && <FocusSettingsButton onClick={onOpenFocus} />}
   </Modal>;
 
   if (created) return <Modal title={`Welcome, ${created.handle}!`} className="login-dialog" focusTitle onClose={() => onAccount(created)}>
@@ -85,6 +88,7 @@ export function AccountDialog({ available, onAccount, onClose }: {
           {register ? 'Already have an account? Sign in' : 'Create an account'}
         </button>
       </form>
+      {onOpenFocus && <FocusSettingsButton onClick={onOpenFocus} disabled={pending} />}
     </Modal>
   );
 }

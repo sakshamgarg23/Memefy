@@ -139,7 +139,7 @@ export function PostCard({ post, community, actions, onOpen, onCommunity, deskto
   desktopHome?: boolean;
 }) {
   return (
-    <article className="post">
+    <article className="post" data-feed-post={post.id}>
       <header className="post-head">
         {desktopHome ? <>
           <PostAvatar id={post.authorAvatarId} />

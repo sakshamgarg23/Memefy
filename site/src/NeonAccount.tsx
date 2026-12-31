@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import type { Account } from './community';
 import { Modal } from './Modal';
+import { FocusSettingsButton } from './FocusMode';
 import { continueWithGoogle, emailCode, loadNeonAccount, neonAuth } from './neon-auth';
 
 type Step = 'sign-in' | 'sign-up' | 'verify' | 'forgot' | 'reset';
@@ -14,10 +15,11 @@ const titles: Record<Step, string> = {
   reset: 'Reset your password',
 };
 
-export function NeonAccountDialog({ initialError, onAccount, onClose }: {
+export function NeonAccountDialog({ initialError, onAccount, onClose, onOpenFocus }: {
   initialError?: string;
   onAccount: (account: Account) => void;
   onClose: () => void;
+  onOpenFocus?: () => void;
 }) {
   const [step, setStep] = useState<Step>('sign-in');
   const [email, setEmail] = useState('');
@@ -162,5 +164,6 @@ export function NeonAccountDialog({ initialError, onAccount, onClose }: {
         })}>Resend code</button>}
       </>}
     </div>
+    {entry && onOpenFocus && <FocusSettingsButton onClick={onOpenFocus} disabled={busy} />}
   </Modal>;
 }

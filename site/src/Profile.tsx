@@ -4,6 +4,7 @@ import { type Account, postPath, profilePath, request, timeAgo } from './communi
 import { AccountSettings } from './Account';
 import { ProfileAvatar } from './ProfileAvatar';
 import { LoadingSkeleton } from './Skeleton';
+import { FocusSettingsButton } from './FocusMode';
 import './profile.css';
 
 interface Profile {
@@ -34,12 +35,13 @@ export function AuthorName({ name, id }: { name: string; id?: string | null }) {
   return id ? <a className="author-link" href={profilePath(id)}>{name}</a> : name;
 }
 
-export function ProfilePage({ id, refreshToken, account, onAccount, onSignOut }: {
+export function ProfilePage({ id, refreshToken, account, onAccount, onSignOut, onOpenFocus }: {
   id: string;
   refreshToken: number;
   account: Account | null;
   onAccount: (account: Account) => void;
   onSignOut: () => Promise<void>;
+  onOpenFocus: () => void;
 }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState('');
@@ -100,6 +102,7 @@ export function ProfilePage({ id, refreshToken, account, onAccount, onSignOut }:
         <Settings size={19} aria-hidden="true" /> Settings
       </button>}
     </header>
+    {isOwner && <FocusSettingsButton onClick={onOpenFocus} />}
     {error && <div className="empty" role="alert"><p>{error}</p>
       <button type="button" className="button" onClick={() => { setError(''); setAttempt((n) => n + 1); }}>Retry</button></div>}
     {!profile && !error && <LoadingSkeleton label="Loading profile…" className="skeleton-profile">

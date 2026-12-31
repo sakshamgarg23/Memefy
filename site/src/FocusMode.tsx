@@ -5,9 +5,18 @@ import { addFocusTime, DAILY_LIMIT_MS, FOCUS_KEY, FOCUS_QUOTES, readFocus, type 
 import { stored } from './community';
 import './focus.css';
 
-export function FocusMode({ onLimit, onOpen }: { onLimit: () => void; onOpen?: () => void }) {
+export function FocusSettingsButton({ onClick, disabled = false }: { onClick: () => void; disabled?: boolean }) {
+  return <button type="button" className="button focus-button" disabled={disabled} onClick={onClick}>
+    <Timer size={19} aria-hidden="true" /> Focus Mode
+  </button>;
+}
+
+export function FocusMode({ onLimit, settingsOpen, onCloseSettings }: {
+  onLimit: () => void;
+  settingsOpen: boolean;
+  onCloseSettings: () => void;
+}) {
   const [state, setState] = useState(() => readFocus(stored(FOCUS_KEY, null)));
-  const [settings, setSettings] = useState(false);
   const [reminder, setReminder] = useState(false);
   const [quote, setQuote] = useState('');
   const [storageError, setStorageError] = useState(false);
@@ -65,7 +74,7 @@ export function FocusMode({ onLimit, onOpen }: { onLimit: () => void; onOpen?: (
       if (reached) {
         document.querySelectorAll('video').forEach((video) => video.pause());
         limitHandler.current();
-        setSettings(false);
+        onCloseSettings();
         setQuote(FOCUS_QUOTES[Math.floor(Math.random() * FOCUS_QUOTES.length)]);
         setReminder(true);
         alarm();
@@ -119,14 +128,8 @@ export function FocusMode({ onLimit, onOpen }: { onLimit: () => void; onOpen?: (
     };
   }, []);
 
-  const minutesLeft = Math.ceil((DAILY_LIMIT_MS - state.usedMs) / 60_000);
-  const remaining = minutesLeft >= 60 ? `${Math.floor(minutesLeft / 60)}h ${minutesLeft % 60}m left` : `${minutesLeft}m left`;
-
   return <>
-    <button type="button" className="focus-button" aria-label="Focus mode settings" onClick={() => { void unlockSound(); onOpen?.(); setSettings(true); }}>
-      <Timer size={19} aria-hidden="true" /> <span>Focus <small>{state.enabled ? remaining : 'Off'}</small></span>
-    </button>
-    {settings && <Modal title="Focus mode" onClose={() => setSettings(false)} className="focus-modal">
+    {settingsOpen && <Modal title="Focus Mode" onClose={onCloseSettings} className="focus-modal">
       <div className="focus-content">
         <p>Give yourself two hours of Memeify a day. When your time is up, videos pause and a reminder asks you to take a break.</p>
         <label className="focus-toggle">
