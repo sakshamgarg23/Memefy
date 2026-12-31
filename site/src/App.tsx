@@ -8,15 +8,18 @@ import { AccountDialog } from './Account';
 import { NeonAccountDialog } from './NeonAccount';
 import { clearNeonAccount, loadNeonAccount, neonAuth } from './neon-auth';
 import { BrandLogo } from './BrandLogo';
+import { DesktopHomeRail } from './DesktopHomeRail';
 import { Composer } from './Composer';
 import { CommunityIcon, PostCard, PostPage, type PostActions } from './Post';
 import { ThemeToggle } from './ThemeToggle';
 import { FocusMode } from './FocusMode';
 import { ProfilePage } from './Profile';
+import { ProfileAvatar } from './ProfileAvatar';
 import { trendingScore } from './trending';
 import { Leaderboard } from './Leaderboard';
 import { LoadingSkeleton, PostSkeleton } from './Skeleton';
 import { useOptimisticReactions } from './useOptimisticReactions';
+import './desktop-home.css';
 const boardPath = () => /^\/leaderboard\/?$/.test(location.pathname);
 const composerPath = '/create';
 const isComposerPath = () => /^\/create\/?$/.test(location.pathname);
@@ -31,6 +34,7 @@ const NAV = [
   { id: 'saved', title: 'Saved', icon: Bookmark },
   { id: 'leaderboard', title: 'Leaderboard', icon: Trophy },
 ] as const;
+const HOME_NAV = NAV.filter(({ id }) => id !== 'trending' && id !== 'videos');
 const SAVE_KEY = 'memeify:saved';
 interface FeedPage { communities: Community[]; posts: Post[]; nextCursor?: string | null; clips?: Post[] }
 
@@ -84,9 +88,11 @@ export function App() {
   });
   const reactions = useOptimisticReactions(account?.id);
   const search = useRef<HTMLInputElement>(null);
+  const lastSurprise = useRef<string>(null);
   const byId = new Map(communities.map((community) => [community.id, community]));
   const activeCommunity = typeof view === 'object' ? byId.get(view.community) : undefined;
   const onPostList = !openId && !profileId && view !== 'leaderboard';
+  const desktopHome = !mobile && !composing && onPostList && (view === 'home' || view === 'trending');
   const searchOpen = onPostList && mobileSearch;
   const openPost = linked?.id === openId ? linked : posts.find((post) => post.id === openId);
   const openCommunity = openPost && byId.get(openPost.community);
@@ -139,7 +145,7 @@ export function App() {
     const panel = navigation.current;
     if (!panel) return;
     panel.close();
-    if (!mobile) panel.show();
+    if (!mobile) panel.open = true;
     else if (menuOpen) panel.showModal();
   }, [mobile, menuOpen]);
 
@@ -375,6 +381,15 @@ export function App() {
     window.scrollTo(0, 0);
   }
 
+  function surpriseMe() {
+    const pool = visible.length > 1 ? visible.filter(post => post.id !== lastSurprise.current) : visible;
+    const post = pool[Math.floor(Math.random() * pool.length)];
+    if (!post) return;
+    lastSurprise.current = post.id;
+    openPostPage(post);
+    window.requestAnimationFrame(() => document.getElementById('feed')?.focus({ preventScroll: true }));
+  }
+
   function updatePost(post: Post) {
     setLinked((previous) => previous?.id === post.id ? post : previous);
     if (platform) {
@@ -558,15 +573,21 @@ export function App() {
     { label: 'Saved', Icon: Bookmark, current: !profileId && view === 'saved', action: () => changeView('saved') },
     { label: 'Profile', Icon: CircleUserRound, current: Boolean(profileId && profileId === account?.id), action: openAccount },
   ];
+  const accountControl = <button className={desktopHome && account ? 'button home-account-button' : 'button account-button'}
+    type="button" onClick={openAccount} aria-label={desktopHome && account ? 'Account' : undefined}
+    aria-current={profileId && profileId === account?.id ? 'page' : undefined}>
+    {desktopHome && account ? (account.avatarId ? <ProfileAvatar id={account.avatarId} /> : <CircleUserRound size={24} aria-hidden="true" />)
+      : account ? 'Account' : 'Sign in'}
+  </button>;
 
   return (
     <>
-      <div hidden={composing}>
+      <div hidden={composing} className={desktopHome ? 'desktop-home' : undefined}>
       {(!mobile || (!profileId && !openId)) && <header className="site-header">
         <div className="header-inner">
           <button type="button" className="brand" aria-label="Memeify home" onClick={() => changeView('home')}>
-            <BrandLogo />
-            {mobile && <span className="mobile-wordmark" aria-hidden="true">memeify</span>}
+            {desktopHome ? <img src="/memeify-cat.webp" width={46} height={46} alt="" /> : <BrandLogo />}
+            {(mobile || desktopHome) && <span className={desktopHome ? 'home-wordmark' : 'mobile-wordmark'} aria-hidden="true">memeify</span>}
           </button>
           <form className={`search-box${searchOpen ? ' search-box-open' : ''}`} role="search" onSubmit={(event) => {
             event.preventDefault();
@@ -584,12 +605,10 @@ export function App() {
             onClick={() => changeView('leaderboard')}><Trophy size={25} aria-hidden="true" /></button>
             : <div className="header-actions">
             <ThemeToggle />
-            <button className="button account-button" type="button" onClick={openAccount}
-              aria-current={profileId && profileId === account?.id ? 'page' : undefined}>
-              {account ? 'Account' : 'Sign in'}
-            </button>
-            <button type="button" className="button button-accent new-post" disabled={communities.length === 0}
-              onClick={createPost}><Plus size={19} aria-hidden="true" /> Create post</button>
+            {!desktopHome && accountControl}
+            <button type="button" className="button button-accent new-post" aria-label="Create post" disabled={communities.length === 0}
+              onClick={createPost}><Plus size={19} aria-hidden="true" /> <span>Create post</span></button>
+            {desktopHome && accountControl}
           </div>}
         </div>
       </header>}
@@ -607,11 +626,15 @@ export function App() {
           )}
           <nav aria-label="Browse Memeify">
             <div className="nav-group">
-              {!mobile && NAV.map(({ id, title: name, icon: Icon }) => (
-                <button type="button" key={id} aria-current={!profileId && view === id ? 'page' : undefined} onClick={() => changeView(id)}>
+              {!mobile && (desktopHome ? HOME_NAV : NAV).map(({ id, title: name, icon: Icon }) => (
+                <button type="button" key={id} aria-current={!profileId && (view === id || (desktopHome && id === 'home')) ? 'page' : undefined}
+                  onClick={() => changeView(id)}>
                   <Icon size={19} aria-hidden="true" /> {name}
                 </button>
               ))}
+              {desktopHome && <button type="button" onClick={() => changeView('videos')}>
+                <Video size={19} aria-hidden="true" /> Videos
+              </button>}
               <FocusMode onOpen={closeMenu} onLimit={() => { closeMenu(); if (composing) closeComposer(); dismissSignIn(); }} />
             </div>
             {communities.length > 0 && (
@@ -633,7 +656,7 @@ export function App() {
 
         {view === 'leaderboard' && !openId && !profileId ? <Leaderboard key={account?.id ?? 'guest'} account={account}
           onAccount={() => { if (account) showProfile(account, true); }} onCreate={createPost} /> : profileId ? <ProfilePage key={profileId} id={profileId}
-            refreshToken={reload} account={account} onAccount={updateAccount} onSignOut={signOut} /> : openId ? <main className="feed post-view" id="feed">
+            refreshToken={reload} account={account} onAccount={updateAccount} onSignOut={signOut} /> : openId ? <main className="feed post-view" id="feed" tabIndex={-1}>
           {(linkError || !openPost || !openCommunity) && <a className="button back-to-feed" href="/" onClick={backToFeed}>
             <ArrowLeft size={17} aria-hidden="true" /> Back to feed
           </a>}
@@ -649,7 +672,7 @@ export function App() {
             <button type="button" className="mobile-browse" aria-label="Browse communities and settings" aria-expanded={menuOpen}
               aria-controls="site-navigation" onClick={() => setMenuOpen(true)}><LayoutGrid size={21} aria-hidden="true" /></button>
           </div>}
-          {mobile && (view === 'home' || view === 'trending') ? <h1 className="feed-heading-hidden">{title}</h1> : <header className="feed-intro" data-enter>
+          {desktopHome || (mobile && (view === 'home' || view === 'trending')) ? <h1 className="feed-heading-hidden">{desktopHome && view === 'home' ? 'For you' : title}</h1> : <header className="feed-intro" data-enter>
             <div>
               <h1>{title}</h1>
               <p>{description}</p>
@@ -658,8 +681,12 @@ export function App() {
               ? <CommunityIcon id={activeCommunity.id} name={activeCommunity.name} />
               : <Sticker className="feed-decoration" size={79} strokeWidth={1.45} aria-hidden="true" />}
           </header>}
-          <div className="feed-controls">
-            {view === 'trending' && <span className="muted">Past 7 days</span>}
+          <div className={desktopHome ? 'feed-controls home-feed-controls' : 'feed-controls'}>
+            {desktopHome && <div className="home-feed-tabs" role="group" aria-label="Feed views">
+              <button type="button" aria-pressed={view === 'home'} onClick={() => changeView('home')}>For you</button>
+              <button type="button" aria-pressed={view === 'trending'} onClick={() => changeView('trending')}>Trending</button>
+            </div>}
+            {!desktopHome && view === 'trending' && <span className="muted">Past 7 days</span>}
             <div className="feed-info">
               <span aria-live="polite">{showFeedSkeleton ? '' : loading ? 'Updating…' : `${visible.length} ${visible.length === 1 ? 'post' : 'posts'}`}</span>
               <button type="button" className="icon-button" aria-label="Refresh feed" disabled={loading} onClick={refresh}><RefreshCw size={17} aria-hidden="true" /></button>
@@ -675,7 +702,7 @@ export function App() {
               {visible.map((post) => {
                 const community = byId.get(post.community);
                 return community && <PostCard key={post.id} post={post} community={community} actions={actions(post)}
-                  onOpen={showPost} onCommunity={changeCommunity} />;
+                  onOpen={showPost} onCommunity={changeCommunity} desktopHome={desktopHome} />;
               })}
             </div>
           )}
@@ -700,7 +727,9 @@ export function App() {
           )}
         </main>}
 
-        {view !== 'leaderboard' && !openId && !profileId && clips.length > 0 && (
+        {desktopHome ? <DesktopHomeRail canSurprise={visible.length > 0 && !loading}
+          onSurprise={surpriseMe} onLeaderboard={() => changeView('leaderboard')} />
+          : view !== 'leaderboard' && !openId && !profileId && clips.length > 0 && (
           <aside className="clips" aria-labelledby="clips-title">
             <div className="clips-heading"><h2 id="clips-title">Latest clips</h2><Video size={19} aria-hidden="true" /></div>
             {clips.map((clip) => (

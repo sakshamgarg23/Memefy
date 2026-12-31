@@ -8,3 +8,4 @@ apps/*/dist/
 packages/*/dist/
 .env*
 !.env.example
+railtech-proposal

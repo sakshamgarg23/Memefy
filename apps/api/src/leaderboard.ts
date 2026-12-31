@@ -40,7 +40,8 @@ export async function leaderboard(pool: Client, viewer: string | null) {
     select exists(select 1 from board_periods where winners is null and ends_at<=now()) as unsettled,
       now() as "updatedAt", lo as "startsAt",hi as "endsAt",
       coalesce((select jsonb_agg(to_jsonb(t) order by t.rank,t.id) from
-        (select * from ranked order by rank,id limit 20) t),'[]') as entries,
+        (select r.*, a.avatar_id::text as "avatarId" from ranked r join accounts a on a.id=r.id
+         order by r.rank,r.id limit 20) t),'[]') as entries,
       (select to_jsonb(r) from ranked r where r.id=$1) as mine,
       (select board_unlocked from accounts where id=$1) as unlocked,
       (select jsonb_object_agg(k,jsonb_build_object('startsAt',r.lo,'endsAt',r.hi,'entries',

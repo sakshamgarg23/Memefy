@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildApi } from '../dist/app.js';
+import { communityRoutes } from '../dist/community.js';
 import { loadConfig } from '../dist/config.js';
 
 const sample = { id: 'animals', name: 'Animals', description: 'Animal memes.' };
@@ -83,4 +84,51 @@ test('errors have a server-generated request ID and omit internal details', asyn
   const missing = await app.inject('/api/v1/missing');
   assert.equal(missing.statusCode, 404);
   assert.equal(missing.json().code, 'NOT_FOUND');
+});
+
+test('only published inline video redirects use shared caching and stable signatures', async context => {
+  let now = Date.parse('2026-12-01T12:00:05Z');
+  context.mock.method(Date, 'now', () => now);
+  let published = true;
+  const app = buildApi({ database: { async close() {} } });
+  context.after(() => app.close());
+  await app.register(async scope => communityRoutes(scope, {
+    pool: { async query(sql) {
+      assert.match(sql, /hidden_at is null and published/);
+      return { rowCount: published ? 1 : 0 };
+    } },
+    dataDir: '.', secure: true, processMedia: false, listCategories: async () => [],
+    r2: { accountId: 'test-account', bucket: 'test-media', accessKeyId: 'test-key', secretAccessKey: 'test-secret' },
+  }));
+  const media = '/api/media/r2/01234567-1234-4321-8234-0123456789ab';
+  const playback = () => app.inject({ url: media + '.mp4', headers: { range: 'bytes=0-' } });
+  const first = await playback();
+  assert.equal(first.statusCode, 302);
+  assert.equal(first.headers['vercel-cdn-cache-control'], 'public, s-maxage=20');
+  assert.equal(first.headers['cache-control'], 'no-store');
+  assert.equal(first.headers['referrer-policy'], 'no-referrer');
+  const signed = new URL(first.headers.location);
+  assert.equal(signed.searchParams.get('X-Amz-Date'), '20261201T120000Z');
+  assert.equal(signed.searchParams.get('X-Amz-Expires'), '300');
+
+  now += 30_000;
+  assert.equal((await playback()).headers.location, first.headers.location);
+  now += 30_000;
+  assert.notEqual((await playback()).headers.location, first.headers.location);
+
+  for (const request of [
+    { url: media + '.mp4?download=1' },
+    { url: media + '.mp4', method: 'HEAD' },
+    { url: media + '.webp' },
+  ]) {
+    const redirect = await app.inject(request);
+    assert.equal(redirect.statusCode, 302);
+    assert.equal(redirect.headers['vercel-cdn-cache-control'], undefined);
+    assert.equal(redirect.headers['cache-control'], 'no-store');
+  }
+  published = false;
+  const hidden = await playback();
+  assert.equal(hidden.statusCode, 404);
+  assert.equal(hidden.headers.location, undefined);
+  assert.equal(hidden.headers['vercel-cdn-cache-control'], undefined);
 });

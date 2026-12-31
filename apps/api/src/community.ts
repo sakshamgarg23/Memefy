@@ -340,7 +340,10 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
       const { rowCount } = await pool.query('select 1 from posts where (media=$1 or poster=$1) and hidden_at is null and published',
         ['/api/media/r2/' + name]);
       if (!rowCount) throw new HttpError(404, 'Media not found.');
-      return reply.header('Referrer-Policy', 'no-referrer').redirect(await r2.download(name, request.method === 'HEAD', download === '1'));
+      const delivery = await r2.download(name, request.method === 'HEAD', download === '1');
+      // A short TTL bounds how long a newly moderated video's redirect remains in the edge cache.
+      if (delivery.playback) reply.header('Vercel-CDN-Cache-Control', 'public, s-maxage=20');
+      return reply.header('Referrer-Policy', 'no-referrer').redirect(delivery.url);
     });
   }
 

@@ -22,7 +22,7 @@ const usernameCooldownMs = 30 * 24 * 60 * 60 * 1000;
 const passwordField = z.string().min(12).max(128);
 const loginField = z.string().trim().toLowerCase().regex(/^(?:[a-z0-9_]{3,28}|mm-[a-f0-9]{32})$/);
 
-type Account = { id: string; handle: string; loginId: string | null; verified: boolean; usernameChangeAfter: number | null };
+type Account = { id: string; handle: string; avatarId: string; loginId: string | null; verified: boolean; usernameChangeAfter: number | null };
 
 export function usernameProblem(value: string) {
   if (!/^[a-z][a-z0-9_]{2,27}$/i.test(value)) return 'Use 3–28 letters, numbers, or underscores. Start with a letter.';
@@ -76,15 +76,15 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
       const user = await managed.viewer(request);
       if (!user) return null;
       const { rows } = await pool.query<Account>(
-        `select id,handle,null as "loginId",true as verified,username_change_after::float8 as "usernameChangeAfter"
+        `select id,handle,avatar_id::text as "avatarId",null as "loginId",true as verified,username_change_after::float8 as "usernameChangeAfter"
          from accounts where neon_auth_id=$1 and mailbox_key=$2`,
         [user.sub, mailboxKey(user.email)]);
       return rows[0] ?? null;
     }
     const token = cookie(request, admin ? 'memeify_operator' : 'memeify_session');
     if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
-    const result = await pool.query<Omit<Account, 'id' | 'handle'> & { id: string | null; handle: string | null }>(
-      `select a.id,a.handle,a.login_id as "loginId",a.mailbox_key is not null as verified,
+    const result = await pool.query<Omit<Account, 'id' | 'handle' | 'avatarId'> & { id: string | null; handle: string | null; avatarId: string | null }>(
+      `select a.id,a.handle,a.avatar_id::text as "avatarId",a.login_id as "loginId",a.mailbox_key is not null as verified,
          a.username_change_after::float8 as "usernameChangeAfter" from sessions s left join accounts a on s.account=a.id
        where s.digest=$1 and s.expires_at>$2 and (s.account is null)=$3`, [digest(token), Date.now(), admin]);
     return result.rows[0] ?? null;
@@ -198,28 +198,30 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
     try {
       await client.query('begin');
       await client.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', ['neon:mail:' + key]);
-      const { rows } = await client.query<Pick<Account, 'id' | 'handle' | 'usernameChangeAfter'> & { neon_auth_id: string | null; mailbox_key: string }>(
-        `select id,handle,neon_auth_id,mailbox_key,username_change_after::float8 as "usernameChangeAfter"
+      const { rows } = await client.query<Pick<Account, 'id' | 'handle' | 'avatarId' | 'usernameChangeAfter'> & { neon_auth_id: string | null; mailbox_key: string }>(
+        `select id,handle,avatar_id::text as "avatarId",neon_auth_id,mailbox_key,username_change_after::float8 as "usernameChangeAfter"
          from accounts where neon_auth_id=$1 or mailbox_key=$2 for update`,
         [user.sub, key]);
       const existing = rows[0];
       if (rows.length > 1 || (existing && (existing.mailbox_key !== key || (existing.neon_auth_id && existing.neon_auth_id !== user.sub)))) {
         throw new HttpError(409, 'This email is already linked. Sign in using the email you originally verified.');
       }
-      let account: Pick<Account, 'id' | 'handle' | 'usernameChangeAfter'>;
+      let account: Pick<Account, 'id' | 'handle' | 'avatarId' | 'usernameChangeAfter'>;
       if (existing) {
         if (!existing.neon_auth_id) await client.query('update accounts set neon_auth_id=$2 where id=$1', [existing.id, user.sub]);
         account = existing;
       } else {
         const id = randomUUID();
         const name = await takeUsername(client);
-        await client.query('insert into accounts(id,handle,mailbox_key,neon_auth_id) values ($1,$2,$3,$4)',
+        const { rows: [created] } = await client.query<{ avatarId: string }>(
+          'insert into accounts(id,handle,mailbox_key,neon_auth_id) values ($1,$2,$3,$4) returning avatar_id::text as "avatarId"',
           [id, name.handle, key, user.sub]);
         await client.query('update username_pool set claimed=true,reserved_for=$2 where key=$1', [name.key, id]);
-        account = { id, handle: name.handle, usernameChangeAfter: null };
+        account = { id, handle: name.handle, avatarId: created!.avatarId, usernameChangeAfter: null };
       }
       await client.query('commit');
-      return { account: { id: account.id, handle: account.handle, loginId: null, verified: true, usernameChangeAfter: account.usernameChangeAfter } };
+      return { account: { id: account.id, handle: account.handle, avatarId: account.avatarId, loginId: null,
+        verified: true, usernameChangeAfter: account.usernameChangeAfter } };
     } catch (error) {
       await client.query('rollback');
       if (typeof error === 'object' && error && 'code' in error && error.code === '23505') {
@@ -247,13 +249,15 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
         const key = await consumeCode(client, request.body, null);
         const hash = await derive(password, salt);
         const name = await takeUsername(client);
-        await client.query('insert into accounts(id,handle,password,login_id,mailbox_key) values ($1,$2,$3,$4,$5)',
+        const { rows: [created] } = await client.query<{ avatarId: string }>(
+          'insert into accounts(id,handle,password,login_id,mailbox_key) values ($1,$2,$3,$4,$5) returning avatar_id::text as "avatarId"',
           [id, name.handle, `${salt}:${hash.toString('hex')}`, loginId,key]);
+        const avatarId = created!.avatarId;
         await client.query('update username_pool set claimed=true,reserved_for=$2 where key=$1', [name.key, id]);
         const session = await issueSession(request, id, client);
         await client.query('commit');
         setCookie(reply, session.name, session.token, session.lifetime, secure);
-        return { account: { id, handle: name.handle, loginId, verified: true, usernameChangeAfter: null } };
+        return { account: { id, handle: name.handle, avatarId, loginId, verified: true, usernameChangeAfter: null } };
       } catch (error) {
         await client.query('rollback');
         return duplicateMailbox(error);
@@ -263,7 +267,7 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
     const loginId = parse(loginField, input.loginId ?? input.handle);
     await limit(reply, `auth:login:${digest(loginId)}`, 8, 600_000);
     const { rows: [account] } = await pool.query<Account & { password: string }>(
-      `select id,handle,login_id as "loginId",password,mailbox_key is not null as verified,
+      `select id,handle,avatar_id::text as "avatarId",login_id as "loginId",password,mailbox_key is not null as verified,
          username_change_after::float8 as "usernameChangeAfter" from accounts where login_id=$1`, [loginId]);
     const [salt, expected] = account?.password.split(':') ?? ['0'.repeat(32), '0'.repeat(64)];
     const actual = await derive(password, salt!);
@@ -272,7 +276,7 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
     }
     const issued = await issueSession(request, account.id);
     setCookie(reply, issued.name, issued.token, issued.lifetime, secure);
-    return { account: { id: account.id, handle: account.handle, loginId: account.loginId, verified: account.verified,
+    return { account: { id: account.id, handle: account.handle, avatarId: account.avatarId, loginId: account.loginId, verified: account.verified,
       usernameChangeAfter: account.usernameChangeAfter } };
   }
 
@@ -290,7 +294,7 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
     const client = await pool.connect();
     try {
       await client.query('begin');
-      const { rows: [account] } = await client.query<Account>(`select id,handle,
+      const { rows: [account] } = await client.query<Account>(`select id,handle,avatar_id::text as "avatarId",
         case when neon_auth_id is null then login_id end as "loginId",mailbox_key is not null as verified,
         username_change_after::float8 as "usernameChangeAfter" from accounts where id=$1 for update`, [id]);
       if (!account) throw new HttpError(401, 'Sign in to change your username.');

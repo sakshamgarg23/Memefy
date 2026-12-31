@@ -57,12 +57,16 @@ export function r2Storage(settings: R2Settings) {
     }
   }
 
-  function download(name: string, head: boolean, attachment: boolean) {
+  async function download(name: string, head: boolean, attachment: boolean) {
     const object = { Bucket: bucket, Key: published(name) };
     const command = head ? new HeadObjectCommand(object) : new GetObjectCommand({
       ...object, ResponseContentDisposition: attachment ? `attachment; filename="${name}"` : undefined,
     });
-    return getSignedUrl(client, command, { expiresIn: 300 });
+    const playback = !head && !attachment && /\.(?:mp4|webm)$/.test(name);
+    // Keep repeat reads on the same browser cache key without increasing the five-minute lifetime.
+    const signingDate = playback ? new Date(Math.floor(Date.now() / 60_000) * 60_000) : undefined;
+    const url = await getSignedUrl(client, command, { expiresIn: 300, signingDate });
+    return { url, playback };
   }
 
   return { upload, publish, download };

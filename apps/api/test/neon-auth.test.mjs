@@ -69,8 +69,8 @@ test('verified Neon accounts keep their existing creator identity and cannot ran
     pool: db.pool, secure: true, dataDir: tmpdir(), processMedia: false, listCategories: db.listCategories,
     managed: managedAuth(issuer + '/auth', preview),
   }));
-  await db.pool.query(`insert into accounts(id, handle, login_id, password, mailbox_key, board_unlocked)
-    values ($1,$2,$2,'test',$3,true)`, [id, handle, mailboxKey(email)]);
+  const { rows: [{ avatarId }] } = await db.pool.query(`insert into accounts(id, handle, login_id, password, mailbox_key, board_unlocked)
+    values ($1,$2,$2,'test',$3,true) returning avatar_id::text as "avatarId"`, [id, handle, mailboxKey(email)]);
   const sync = token => app.inject({
     method: 'POST', url: '/api/account/neon/sync', payload: {},
     headers: { 'x-memeify-request': '1', authorization: 'Bearer ' + token },
@@ -81,7 +81,7 @@ test('verified Neon accounts keep their existing creator identity and cannot ran
   const requests = await Promise.all([sync(token), sync(token)]);
   for (const result of requests) {
     assert.equal(result.statusCode, 200, result.body);
-    assert.deepEqual(result.json().account, { id, handle, loginId: null, verified: true, usernameChangeAfter: null });
+    assert.deepEqual(result.json().account, { id, handle, avatarId, loginId: null, verified: true, usernameChangeAfter: null });
   }
   const { rows: [original] } = await db.pool.query('select board_unlocked from accounts where id=$1', [id]);
   assert.equal(original.board_unlocked, true);
@@ -91,8 +91,10 @@ test('verified Neon accounts keep their existing creator identity and cannot ran
   const fresh = await sync(await sign(newSubject, suffix + '@example.test'));
   assert.equal(fresh.statusCode, 200, fresh.body);
   assert.equal(fresh.json().account.loginId, null);
+  assert.match(fresh.json().account.avatarId, /^\d+$/);
   const session = await app.inject({ url: '/api/account', headers: { authorization: 'Bearer ' + token } });
   assert.equal(session.json().account.id, id);
+  assert.equal(session.json().account.avatarId, avatarId);
   assert.equal(session.json().authenticationProvider, 'neon');
   const rename = handle => app.inject({
     method: 'PUT', url: '/api/account/username', payload: { handle },

@@ -29,6 +29,7 @@ export interface Post {
 export interface Account {
   id: string;
   handle: string;
+  avatarId?: string;
   loginId: string | null;
   verified: boolean;
   usernameChangeAfter: number | null;

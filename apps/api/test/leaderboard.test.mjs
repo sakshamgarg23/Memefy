@@ -76,6 +76,7 @@ test('one creator unlock, atomic reactions across posts, and private live standi
   assert.equal((await update(a,13,'vote',1)).statusCode,404);
   await db.pool.query('update posts set hidden_at=null where id=$1',[a]);
   const guest = await board(false);
+  assert.equal(guest.entries.find(entry => entry.id === creator)?.avatarId, (await profile()).avatarId);
   assert.equal(guest.mine,null);
   assert.equal(guest.unlocked,null);
   assert.equal(guest.entries.find(row=>row.id===creator).points,8);

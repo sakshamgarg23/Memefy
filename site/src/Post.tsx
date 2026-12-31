@@ -100,8 +100,8 @@ export interface PostActions {
   onShare: (post: Post) => void;
 }
 
-function PostToolbar({ post, actions, onOpen }: {
-  post: Post; actions: PostActions; onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
+function PostToolbar({ post, actions, onOpen, desktopHome = false }: {
+  post: Post; actions: PostActions; onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void; desktopHome?: boolean;
 }) {
   return (
     <div className={onOpen ? 'post-actions' : 'post-actions post-detail-actions'}>
@@ -109,11 +109,11 @@ function PostToolbar({ post, actions, onOpen }: {
         <button className="action-button moxie-action" type="button"
           aria-label={`${actions.vote === 1 ? 'Remove your Moxie' : 'Give a Moxie'} (${actions.score} total)`}
           aria-pressed={actions.vote === 1} onClick={actions.onVote}>
-          <Heart size={19} aria-hidden="true" /> <span className="post-action-count">{onOpen ? `${actions.score} Moxies` : actions.score.toLocaleString()}</span>
+          <Heart size={19} aria-hidden="true" /> <span className="post-action-count">{onOpen && !desktopHome ? `${actions.score} Moxies` : actions.score.toLocaleString()}</span>
         </button>
         <a className="action-button" href={onOpen ? `${postPath(post.id)}#comments` : '#comments'}
           aria-label={`Comments on ${post.title} (${post.commentCount} total)`} onClick={onOpen}>
-          <MessageCircle size={19} aria-hidden="true" /> <span className="post-action-count">{onOpen ? `${post.commentCount} Comments` : post.commentCount.toLocaleString()}</span>
+          <MessageCircle size={19} aria-hidden="true" /> <span className="post-action-count">{onOpen && !desktopHome ? `${post.commentCount} Comments` : post.commentCount.toLocaleString()}</span>
         </a>
       </div>
       <div className="post-actions-group">
@@ -130,27 +130,37 @@ function PostToolbar({ post, actions, onOpen }: {
   );
 }
 
-export function PostCard({ post, community, actions, onOpen, onCommunity }: {
+export function PostCard({ post, community, actions, onOpen, onCommunity, desktopHome = false }: {
   post: Post;
   community: Community;
   actions: PostActions;
   onOpen: (event: MouseEvent<HTMLAnchorElement>, post: Post) => void;
   onCommunity: (id: string) => void;
+  desktopHome?: boolean;
 }) {
   return (
     <article className="post">
       <header className="post-head">
-        <CommunityIcon id={community.id} name={community.name} />
-        <div className="post-byline">
-          <button type="button" onClick={() => onCommunity(community.id)}>{community.name}</button>
-          <span><AuthorName id={post.authorId} name={post.author} /> · {timeAgo(post.createdAt)}</span>
-        </div>
+        {desktopHome ? <>
+          <PostAvatar id={post.authorAvatarId} />
+          <div className="home-post-byline">
+            <strong><AuthorName id={post.authorId} name={post.authorId ? `@${post.author}` : post.author} /></strong>
+            <button className="text-button" type="button" onClick={() => onCommunity(community.id)}>{community.name}</button>
+            <time dateTime={new Date(post.createdAt).toISOString()}>{timeAgo(post.createdAt)}</time>
+          </div>
+        </> : <>
+          <CommunityIcon id={community.id} name={community.name} />
+          <div className="post-byline">
+            <button type="button" onClick={() => onCommunity(community.id)}>{community.name}</button>
+            <span><AuthorName id={post.authorId} name={post.author} /> · {timeAgo(post.createdAt)}</span>
+          </div>
+        </>}
         {post.kind === 'video' && <span className="media-label"><Play size={12} aria-hidden="true" /> Video</span>}
       </header>
       <h2 className="post-title"><a href={postPath(post.id)} onClick={(event) => onOpen(event, post)}>{post.title}</a></h2>
       {post.body && <p className="post-caption">{post.body}</p>}
       <PostMedia post={post} onOpen={(event) => onOpen(event, post)} />
-      <PostToolbar post={post} actions={actions} onOpen={(event) => onOpen(event, post)} />
+      <PostToolbar post={post} actions={actions} desktopHome={desktopHome} onOpen={(event) => onOpen(event, post)} />
     </article>
   );
 }

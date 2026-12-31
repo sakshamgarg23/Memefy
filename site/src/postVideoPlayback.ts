@@ -5,6 +5,15 @@ export function playPostVideoInView(frame: HTMLElement, video: HTMLVideoElement)
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const listeners = new AbortController();
   const { signal } = listeners;
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  const preloadObserver = video.preload === 'none' && !connection?.saveData && !connection?.effectiveType?.endsWith('2g')
+    ? new IntersectionObserver(([entry], nearby) => {
+      if (!entry?.isIntersecting) return;
+      nearby.disconnect();
+      if (video.preload === 'none') video.preload = 'metadata';
+    }, { rootMargin: '0px 0px 300px 0px' })
+    : undefined;
+  preloadObserver?.observe(frame);
   let visible = false;
   let hovering = false;
   let userPaused = false;
@@ -62,6 +71,7 @@ export function playPostVideoInView(frame: HTMLElement, video: HTMLVideoElement)
   reducedMotion.addEventListener('change', syncPlayback, { signal });
 
   return () => {
+    preloadObserver?.disconnect();
     observer.disconnect();
     listeners.abort();
     pause();
