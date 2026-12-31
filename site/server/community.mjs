@@ -208,6 +208,14 @@ export function createCommunity(siteRoot, dataDir = join(siteRoot, '..', '.memei
     if (pathname === '/api/leaderboard' && method === 'GET') return json(response, 200, { preview: true });
     if (pathname.startsWith('/api/admin/')) return adminRoute(request, response, pathname);
     if (pathname === '/api/account' && method === 'GET') return json(response, 200, { account: null, authenticationAvailable: false });
+    if (pathname === '/api/account/communities' && method === 'GET') return json(response, 200, { joined: [] });
+    if (pathname === '/api/communities/visit' && method === 'POST') return json(response, 200, { ok: true });
+    const communityMatch = /^\/api\/communities\/([a-z0-9-]{1,48})$/.exec(pathname);
+    if (communityMatch && method === 'GET') {
+      const community = communities.find(item => item.id === communityMatch[1]);
+      if (!community) throw new RequestError(404, 'Community not found.');
+      return json(response, 200, { ...community, rules: '', members: 0, joined: false, moderator: false, restricted: false, pinned: null });
+    }
     if (pathname === '/api/klipy/config' && method === 'GET') return json(response, 200, { appKey: readKlipyAppKey() });
     const visitor = identify(request, response);
     if (pathname === '/api/presence' && method === 'POST') {

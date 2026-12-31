@@ -12,6 +12,7 @@ interface Profile {
   handle: string;
   avatarId: string;
   weeklyRank?: number | null;
+  communityRemovals?: { id: string; title: string }[];
   stats: { posts: number; moxies: number; comments: number };
   posts: { id: string; title: string; kind: 'image' | 'video'; preview: string | null; score: number }[];
   comments: { id: string; post: string; title: string; body: string; hasGif: boolean; createdAt: number }[];
@@ -149,6 +150,10 @@ export function ProfilePage({ id, refreshToken, account, onAccount, onSignOut, o
         {profile.weeklyRank != null && <span>#{profile.weeklyRank} this week</span>}
         <ChevronRight className="profile-leaderboard-arrow" size={19} aria-hidden="true" />
       </a>}
+      {owner && Boolean(profile.communityRemovals?.length) && <details className="community-tools">
+        <summary>Posts removed by a community</summary>
+        <ul>{profile.communityRemovals?.map(post => <li key={post.id}><a href={postPath(post.id)}>{post.title}</a></li>)}</ul>
+      </details>}
       <div className="profile-tabs" role="tablist" aria-label="Profile activity">
         {tabs.map(tab => <button key={tab} type="button" role="tab" id={`${tabId}-${tab}`}
           aria-controls={`${tabId}-panel-${tab}`} aria-selected={tab === activeTab} tabIndex={tab === activeTab ? 0 : -1}

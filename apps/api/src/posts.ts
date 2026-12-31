@@ -17,6 +17,7 @@ export const feedFields = z.object({
   category: postId.optional(),
   kind: z.enum(['image', 'video']).optional(),
   saved: z.literal('1').optional(),
+  joined: z.literal('1').optional(),
   q: z.string().trim().max(120).optional(),
   cursor: z.string().max(400).optional(),
 });
@@ -52,8 +53,8 @@ const joins = `left join votes v on v.post=p.id and v.visitor=$1
   left join bookmarks b on b.post=p.id and b.account=$1 left join accounts a on a.id=p.author_account`;
 
 export function posts(pool: Pool) {
-  async function find(id: string, viewer: string | null) {
-    const { rows } = await pool.query(`select ${projection} from posts p ${joins} where p.id=$2 and p.hidden_at is null and p.published`, [viewer, id]);
+  async function find(id: string, viewer: string | null, reader: Pick<Pool, 'query'> = pool) {
+    const { rows } = await reader.query(`select ${projection} from posts p ${joins} where p.id=$2 and p.hidden_at is null and p.published`, [viewer, id]);
     if (!rows[0]) throw new HttpError(404, 'This post is unavailable.');
     return rows[0];
   }
@@ -80,6 +81,7 @@ export function posts(pool: Pool) {
     if (input.category) clauses.push(`p.community=${bind(input.category)}`);
     if (input.kind) clauses.push(`p.kind=${bind(input.kind)}`);
     if (input.saved) clauses.push('b.account is not null');
+    if (input.joined) clauses.push('exists (select 1 from community_members m where m.community=p.community and m.account=$1)');
     if (input.q) clauses.push(`${searchVector} @@ plainto_tsquery('simple', ${bind(input.q)})`);
     if (cursor) {
       const [score, time, id] = cursor;
@@ -145,6 +147,7 @@ export function posts(pool: Pool) {
     const exclusions = action === 'hide' || action === 'exclude-trending';
     const { rows: [result] } = await pool.query(`update posts
       set ${column}=${exclusions ? `coalesce(${column},$2)` : 'null'}
+        ${column === 'hidden_at' ? ', community_removal_reason=null' : ''}
       where id=$1 and published
       returning hidden_at is not null as hidden,trending_excluded_at is not null as "excludedFromTrending"`,
     exclusions ? [id, Date.now()] : [id]);
@@ -184,11 +187,12 @@ export function posts(pool: Pool) {
     return find(post, actor);
   }
 
-  async function comment(post: string, viewer: string, author: string, body: string, gifSlug: string | null, parentId: string | null) {
+  async function comment(post: string, viewer: string, author: string, body: string, gifSlug: string | null, parentId: string | null,
+    writer: Pick<Pool, 'query'> = pool) {
     const comment = { id: randomUUID(), author, authorId: viewer, body, createdAt: Date.now(), gifSlug, parentId, likes: 0, liked: false };
-    const { rows: [inserted] } = await pool.query<{ parentAuthor: string | null; authorAvatarId: string | null }>(`
+    const { rows: [inserted] } = await writer.query<{ parentAuthor: string | null; authorAvatarId: string | null }>(`
       with parent as (select coalesce(a.handle,c.author) as author from comments c left join accounts a on a.id=c.author_account
-        where c.id=$7 and c.post=$1),
+        where c.id=$7 and c.post=$1 and c.removed_scope is null for share of c),
       updated as (update posts set comment_count=comment_count+1 where id=$1 and hidden_at is null and published
         and ($7::uuid is null or exists (select 1 from parent)) returning id),
       inserted as (insert into comments(id,post,author,body,created_at,gif_slug,parent_id,author_account)
@@ -197,7 +201,7 @@ export function posts(pool: Pool) {
       from inserted left join accounts a on a.id=inserted.author_account`,
     [post, comment.id, author, body, comment.createdAt, gifSlug, parentId, viewer]);
     if (!inserted) throw new HttpError(404, parentId ? 'This reply target is unavailable.' : 'This post is unavailable.');
-    return { comment: { ...comment, ...inserted }, post: await find(post, viewer) };
+    return { comment: { ...comment, ...inserted }, post: await find(post, viewer, writer) };
   }
 
   return { find, feed, clips, moderationList, moderate, engage, comment };

@@ -3,13 +3,14 @@ import { flushSync } from 'react-dom';
 import {
   ArrowLeft, ArrowUpRight, Bookmark, CircleUserRound, Flame, House, LayoutGrid, Play, Plus, RefreshCw, Search, Shuffle, Sticker, Trophy, Video, X,
 } from 'lucide-react';
-import { ApiError, type Account, type Community, type Post, type Vote, matchesSearch, postPath, profilePath, request, send, store, stored } from './community';
+import { ApiError, type Account, type Community, type Post, type Vote, communityPath, matchesSearch, postPath, profilePath, request, send, store, stored } from './community';
 import { AccountDialog } from './Account';
 import { NeonAccountDialog } from './NeonAccount';
 import { clearNeonAccount, loadNeonAccount, neonAuth } from './neon-auth';
 import { BrandLogo } from './BrandLogo';
 import { DesktopHomeRail } from './DesktopHomeRail';
 import { Composer } from './Composer';
+import { CommunityAppeal, CommunityHeader, type CommunityOrder } from './Communities';
 import { CommunityIcon, PostCard, PostPage, type PostActions } from './Post';
 import { ThemeToggle } from './ThemeToggle';
 import { FocusMode } from './FocusMode';
@@ -27,7 +28,7 @@ const isComposerPath = () => /^\/create\/?$/.test(location.pathname);
 type PostReaction = 'vote' | 'bookmark';
 const reactionPath = (id: string, reaction: PostReaction) => `/api/posts/${id}/${reaction}`;
 
-type View = 'home' | 'trending' | 'videos' | 'saved' | 'leaderboard' | { community: string };
+type View = 'home' | 'trending' | 'joined' | 'videos' | 'saved' | 'leaderboard' | { community: string };
 const NAV = [
   { id: 'home', title: 'Home', icon: House },
   { id: 'trending', title: 'Trending', icon: Flame },
@@ -51,10 +52,23 @@ function linkedProfile() {
   return /^\/u\/([a-f0-9-]{36})\/?$/.exec(location.pathname)?.[1] ?? null;
 }
 
+function linkedFeed(): View {
+  const community = /^\/c\/([a-z0-9]+(?:-[a-z0-9]+)*)\/?$/.exec(location.pathname)?.[1];
+  if (community) return { community };
+  if (/^\/joined\/?$/.test(location.pathname)) return 'joined';
+  return boardPath() ? 'leaderboard' : 'home';
+}
+
+function linkedCommunityOrder(): CommunityOrder {
+  return new URLSearchParams(location.search).get('sort') === 'top' ? 'top' : 'new';
+}
+
 export function App() {
   const [communities, setCommunities] = useState<Community[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
-  const [view, setView] = useState<View>(() => boardPath() ? 'leaderboard' : 'home');
+  const [view, setView] = useState<View>(linkedFeed);
+  const [communityOrder, setCommunityOrder] = useState<CommunityOrder>(linkedCommunityOrder);
+  const [membership, setMembership] = useState<{ accountId: string; ids: string[] } | null>(null);
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(linkedPost);
   const [profileId, setProfileId] = useState(linkedProfile);
@@ -91,36 +105,67 @@ export function App() {
   });
   const reactions = useOptimisticReactions(account?.id);
   const search = useRef<HTMLInputElement>(null);
+  const membershipRevision = useRef(0);
+  const joined = membership && membership.accountId === account?.id ? membership.ids : [];
+  const visited = useRef(new Set<string>());
+  const shareLanding = useRef(new URLSearchParams(location.search).get('from') === 'share' ? linkedPost() : null);
   const surpriseActivity = useRef(new Map<string, SurpriseActivity>());
   const byId = new Map(communities.map((community) => [community.id, community]));
-  const activeCommunity = typeof view === 'object' ? byId.get(view.community) : undefined;
+  const activeCommunityId = typeof view === 'object' ? view.community : undefined;
+  const activeCommunity = activeCommunityId ? byId.get(activeCommunityId) : undefined;
   const onPostList = !openId && !profileId && view !== 'leaderboard';
-  const discoveryFeed = onPostList && (view === 'home' || view === 'trending');
+  const discoveryFeed = onPostList && (view === 'home' || view === 'trending' || view === 'joined');
   const desktopHome = !mobile && !composing && discoveryFeed;
   const searchOpen = onPostList && mobileSearch;
   const openPost = linked?.id === openId ? linked : posts.find((post) => post.id === openId);
   const openCommunity = openPost && byId.get(openPost.community);
   const clips = platform ? remoteClips : posts.filter((post) => post.kind === 'video').slice(0, 3);
   const now = Date.now();
-  const visible = platform ? (view === 'saved' ? posts.filter((post) => post.saved) : posts) : posts
+  const visible = platform ? posts.filter(post => (!activeCommunityId || post.community === activeCommunityId)
+    && (view !== 'saved' || post.saved) && (view !== 'joined' || joined.includes(post.community))) : posts
     .filter((post) => {
-      if (activeCommunity && post.community !== activeCommunity.id) return false;
+      if (activeCommunityId && post.community !== activeCommunityId) return false;
+      if (view === 'joined') return false;
       if (view === 'videos' && post.kind !== 'video') return false;
       if (view === 'saved' && !saved.includes(post.id)) return false;
       if (view === 'trending' && trendingScore(post, now) <= 0) return false;
       return matchesSearch(post, byId.get(post.community)?.name ?? '', query);
     })
-    .sort((first, second) => (view === 'trending' ? trendingScore(second, now) - trendingScore(first, now)
+    .sort((first, second) => (activeCommunityId && communityOrder === 'new' ? 0 : view === 'trending' ? trendingScore(second, now) - trendingScore(first, now)
       : second.score - first.score) || second.createdAt - first.createdAt || second.id.localeCompare(first.id));
 
-  const filters = new URLSearchParams({ order: view === 'trending' ? 'trending' : 'top' });
+  const filters = new URLSearchParams({ order: activeCommunityId ? communityOrder : view === 'trending' ? 'trending' : 'top' });
   if (typeof view === 'object') filters.set('category', view.community);
   if (view === 'videos') filters.set('kind', 'video');
   if (view === 'saved') filters.set('saved', '1');
+  if (view === 'joined') filters.set('joined', '1');
   if (queryText) filters.set('q', queryText);
   const feedQuery = filters.toString();
   const loadVersion = useRef(0);
   const savedSearch = useRef<string | null>(null);
+
+  useEffect(() => {
+    const accountId = account?.id;
+    if (!accountId) return;
+    const revision = membershipRevision.current;
+    const controller = new AbortController();
+    request<{ joined: string[] }>('/api/account/communities', { signal: controller.signal })
+      .then(data => {
+        if (!controller.signal.aborted && revision === membershipRevision.current) setMembership({ accountId, ids: data.joined });
+      }).catch(() => {});
+    return () => controller.abort();
+  }, [account?.id]);
+
+  useEffect(() => {
+    const community = !composing && (openPost?.community ?? (onPostList ? activeCommunityId : undefined));
+    if (!community) return;
+    const shared = Boolean(openPost && shareLanding.current === openPost.id);
+    const key = new Date().toISOString().slice(0, 10) + ':' + community + ':' + (shared ? 'shared' : 'visit');
+    if (visited.current.has(key)) return;
+    visited.current.add(key);
+    void send('/api/communities/visit', 'POST', openPost ? { post: openPost.id, shared } : { community })
+      .catch(() => visited.current.delete(key));
+  }, [activeCommunityId, composing, onPostList, openPost?.id, openPost?.community]);
 
   useLayoutEffect(() => {
     savedSearch.current = view === 'saved' && onPostList ? queryText : null;
@@ -207,7 +252,13 @@ export function App() {
       const editing = isComposerPath();
       setComposing(editing);
       setOpenId(linkedPost()); setProfileId(linkedProfile()); setLinkError('');
-      setView(previous => boardPath() ? 'leaderboard' : previous === 'leaderboard' ? 'home' : previous);
+      setView(previous => {
+        const next = linkedFeed();
+        if (next !== 'home') return next;
+        if (linkedPost() || linkedProfile() || editing) return previous;
+        return previous === 'leaderboard' || previous === 'joined' || typeof previous === 'object' ? 'home' : previous;
+      });
+      setCommunityOrder(linkedCommunityOrder());
       if (!editing && composerTrigger.current) {
         const trigger = composerTrigger.current;
         composerTrigger.current = null;
@@ -323,10 +374,14 @@ export function App() {
   function changeView(next: View) {
     closeMenu();
     setMobileSearch(false);
-    if (next === 'leaderboard') {
-      if (!boardPath()) history.pushState(null, '', '/leaderboard');
+    if (next === 'leaderboard' || next === 'joined' || typeof next === 'object') {
+      const path = typeof next === 'object' ? communityPath(next.community) : '/' + next;
+      if (location.pathname !== path) {
+        history.pushState(null, '', path);
+        setCommunityOrder('new');
+      }
       setOpenId(null); setProfileId(null); setLinked(null);
-    } else if (openId || profileId || boardPath()) showFeed();
+    } else if (openId || profileId || linkedFeed() !== 'home') showFeed();
     setView(next);
     setQuery('');
     setQueryText('');
@@ -344,6 +399,25 @@ export function App() {
 
   function changeCommunity(id: string) {
     changeView({ community: id });
+  }
+
+  function changeCommunityOrder(order: CommunityOrder) {
+    const url = new URL(location.href);
+    url.searchParams.set('sort', order);
+    history.replaceState(history.state, '', url);
+    setCommunityOrder(order);
+  }
+
+  async function changeMembership(id: string, membership: boolean) {
+    async function update(actor: Account) {
+      const result = await send<{ joined: boolean }>('/api/communities/' + id + '/membership', 'PUT', { joined: membership });
+      membershipRevision.current++;
+      setMembership(current => {
+        const ids = current?.accountId === actor.id ? current.ids : [];
+        return { accountId: actor.id, ids: result.joined ? [...new Set([...ids, id])] : ids.filter(item => item !== id) };
+      });
+    }
+    if (canParticipate(actor => { void update(actor).catch(error => setFeedback(error.message)); }) && account) await update(account);
   }
 
   function refresh() {
@@ -411,7 +485,7 @@ export function App() {
       const rect = card.getBoundingClientRect();
       if (rect.top < window.innerHeight && rect.bottom > 0) onScreen.add(card.dataset.feedPost!);
     }
-    const post = pickSurprise(candidates, activity, Date.now(), { accountId: account?.id, onScreen });
+    const post = pickSurprise(candidates, activity, Date.now(), { accountId: account?.id, onScreen, joined });
     if (!post) return;
     rememberPost(post, 'picked');
     openPostPage(post);
@@ -487,7 +561,7 @@ export function App() {
       setFeedback('');
       setShareUrl('');
       if (trigger instanceof HTMLElement) composerTrigger.current = trigger;
-      const query = activeCommunity ? '?' + new URLSearchParams({ community: activeCommunity.id }) : '';
+      const query = activeCommunityId ? '?' + new URLSearchParams({ community: activeCommunityId }) : '';
       history.pushState({ fromComposerEntry: true }, '', composerPath + query);
       setComposing(true);
       window.scrollTo(0, 0);
@@ -554,7 +628,7 @@ export function App() {
   }
 
   async function share(post: Post) {
-    const url = new URL(postPath(post.id), location.origin).href;
+    const url = new URL(postPath(post.id) + '?from=share', location.origin).href;
     setShareUrl('');
     try {
       await navigator.clipboard.writeText(url);
@@ -578,7 +652,7 @@ export function App() {
     };
   }
 
-  const title = activeCommunity?.name ?? (view === 'trending' ? 'Trending' : view === 'videos' ? 'Video memes' : view === 'saved' ? 'Saved posts' : 'The meme feed.');
+  const title = activeCommunity?.name ?? (view === 'joined' ? 'Joined communities' : view === 'trending' ? 'Trending' : view === 'videos' ? 'Video memes' : view === 'saved' ? 'Saved posts' : 'The meme feed.');
   const showFeedSkeleton = loading && !visible.length && !loadError;
   const description = activeCommunity?.description ?? (view === 'videos' ? 'Clips from every community.'
     : view === 'trending' ? 'Recent memes ranked by Moxies, comments, and freshness.'
@@ -700,7 +774,8 @@ export function App() {
           {(linkError || !openPost || !openCommunity) && <a className="button back-to-feed" href="/" onClick={backToFeed}>
             <ArrowLeft size={17} aria-hidden="true" /> Back to feed
           </a>}
-          {linkError ? <p className="empty" role="alert">{linkError}</p> : openPost && openCommunity
+          {linkError ? <><p className="empty" role="alert">{linkError}</p>
+            {account && <CommunityAppeal key={account.id + ':' + openId} postId={openId} />}</> : openPost && openCommunity
             ? <PostPage key={openPost.id} post={openPost} community={openCommunity} actions={actions(openPost)} accountId={account?.id} refreshToken={reload}
               onUpdated={(post) => updatePostFields(post.id, { commentCount: post.commentCount })}
               platform={platform} onBack={backToFeed} onParticipate={canParticipate} reactions={reactions} />
@@ -709,10 +784,14 @@ export function App() {
           {mobile && <div className="mobile-feed-tabs" role="group" aria-label="Feed views">
             <button type="button" className="mobile-feed-tab" aria-pressed={view === 'home'} onClick={() => changeView('home')}>For you</button>
             <button type="button" className="mobile-feed-tab" aria-pressed={view === 'trending'} onClick={() => changeView('trending')}>Trending</button>
+            <button type="button" className="mobile-feed-tab" aria-pressed={view === 'joined'} onClick={() => changeView('joined')}>Joined</button>
             <button type="button" className="mobile-browse" aria-label="Browse communities and settings" aria-expanded={menuOpen}
               aria-controls="site-navigation" onClick={() => setMenuOpen(true)}><LayoutGrid size={21} aria-hidden="true" /></button>
           </div>}
-          {desktopHome || (mobile && (view === 'home' || view === 'trending')) ? <h1 className="feed-heading-hidden">{desktopHome && view === 'home' ? 'For you' : title}</h1> : <header className="feed-intro" data-enter>
+          {activeCommunityId ? <CommunityHeader key={activeCommunityId + ':' + (account?.id ?? 'guest')}
+            id={activeCommunityId} accountId={account?.id} order={communityOrder} joined={joined.includes(activeCommunityId)}
+            onOrder={changeCommunityOrder} onMembership={changeMembership} onCreate={createPost} onModerated={refresh} />
+            : discoveryFeed ? <h1 className="feed-heading-hidden">{desktopHome && view === 'home' ? 'For you' : title}</h1> : <header className="feed-intro" data-enter>
             <div>
               <h1>{title}</h1>
               <p>{description}</p>
@@ -725,6 +804,7 @@ export function App() {
             {desktopHome && <div className="home-feed-tabs" role="group" aria-label="Feed views">
               <button type="button" aria-pressed={view === 'home'} onClick={() => changeView('home')}>For you</button>
               <button type="button" aria-pressed={view === 'trending'} onClick={() => changeView('trending')}>Trending</button>
+              <button type="button" aria-pressed={view === 'joined'} onClick={() => changeView('joined')}>Joined</button>
             </div>}
             {mobile && discoveryFeed && <button className="button mobile-surprise" type="button"
               disabled={!visible.length || loading} onClick={surpriseMe}><Shuffle size={16} aria-hidden="true" /> Surprise me</button>}
@@ -759,12 +839,15 @@ export function App() {
           </div>}
           {!visible.length && !loading && !loadError && (
             <div className="empty">
-              <h2>{query ? 'No matches' : view === 'saved' ? 'No saved posts yet' : view === 'trending' ? 'No trending posts yet' : 'Nothing here yet'}</h2>
+              <h2>{query ? 'No matches' : view === 'saved' ? 'No saved posts yet' : view === 'trending' ? 'No trending posts yet'
+                : view === 'joined' ? 'Your joined feed is empty' : 'Nothing here yet'}</h2>
               <p>{query ? 'Try a different search.' : view === 'saved' ? 'Save a post to find it here later.'
-                : view === 'trending' ? 'Recent posts appear here as they get Moxies and comments.' : 'Be the first to post in this feed.'}</p>
+                : view === 'trending' ? 'Recent posts appear here as they get Moxies and comments.'
+                : view === 'joined' ? 'Join a community to see its posts here.' : 'Be the first to post in this feed.'}</p>
               {query
                 ? <button type="button" className="button" onClick={() => setQuery('')}>Clear search</button>
-                : view !== 'saved' && <button type="button" className="button button-accent" onClick={createPost}>Create post</button>}
+                : view === 'joined' && !account ? <button type="button" className="button button-accent" onClick={openAccount}>Sign in</button>
+                : view !== 'saved' && view !== 'joined' && <button type="button" className="button button-accent" onClick={createPost}>Create post</button>}
             </div>
           )}
         </main>}

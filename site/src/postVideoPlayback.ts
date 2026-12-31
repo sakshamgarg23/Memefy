@@ -1,4 +1,21 @@
+import { store, stored } from './community';
+
+const soundKey = 'memeify:video-sound';
+let soundEnabled = stored<string>(soundKey, 'off') === 'on';
 let activePlayer: { video: HTMLVideoElement; pause: () => void } | undefined;
+
+export function playPostVideo(video: HTMLVideoElement) {
+  video.muted = !soundEnabled;
+  return video.play();
+}
+
+export function togglePostVideoSound(video: HTMLVideoElement) {
+  soundEnabled = video.muted;
+  store(soundKey, soundEnabled ? 'on' : 'off');
+  video.muted = !soundEnabled;
+  if (!soundEnabled && activePlayer) activePlayer.video.muted = true;
+  if (soundEnabled && video.paused) void playPostVideo(video).catch(() => {});
+}
 
 export function playPostVideoInView(frame: HTMLElement, video: HTMLVideoElement) {
   const hoverInput = window.matchMedia('(any-hover: hover) and (any-pointer: fine)');
@@ -18,24 +35,31 @@ export function playPostVideoInView(frame: HTMLElement, video: HTMLVideoElement)
   let hovering = false;
   let userPaused = false;
   let automaticPause = false;
+  video.muted = true;
 
   function pause() {
-    video.muted = true;
     if (video.paused) return;
     automaticPause = true;
     video.pause();
   }
 
   const isFullscreen = () => document.fullscreenElement === frame;
+  const inView = () => (visible || isFullscreen()) && !document.hidden;
+  const canAutoplay = () => inView() && !reducedMotion.matches && !userPaused &&
+    (!hoverInput.matches || hovering || isFullscreen());
 
   function syncPlayback() {
-    if ((!visible && !isFullscreen()) || document.hidden) {
+    if (!inView()) {
       pause();
       return;
     }
-    if (reducedMotion.matches || (hoverInput.matches && !hovering && !isFullscreen()) || userPaused || !video.paused) return;
-    video.muted = true;
-    void video.play().catch(() => {});
+    if (!canAutoplay() || !video.paused) return;
+    void playPostVideo(video).catch((error) => {
+      // A browser can block audible autoplay without changing the saved preference.
+      if (error?.name !== 'NotAllowedError' || video.muted || !video.paused || signal.aborted || !canAutoplay()) return;
+      video.muted = true;
+      void video.play().catch(() => {});
+    });
   }
 
   frame.addEventListener('pointerenter', (event) => {

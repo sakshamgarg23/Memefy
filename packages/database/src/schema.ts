@@ -1,10 +1,11 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid, varchar, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid, varchar, type AnyPgColumn } from 'drizzle-orm/pg-core';
 
 export const categories = pgTable('categories', {
   id: varchar('id', { length: 48 }).primaryKey(),
   name: varchar('name', { length: 80 }).notNull(),
   description: text('description').notNull().default(''),
+  rules: text('rules').notNull().default(''),
   displayOrder: smallint('display_order').notNull().default(0),
 }, (table) => [
   check('categories_id_format', sql`${table.id} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
@@ -53,6 +54,7 @@ export const posts = pgTable('posts', {
   tags: text('tags').notNull(),
   createdAt: time('created_at').notNull(),
   hiddenAt: time('hidden_at'),
+  communityRemovalReason: text('community_removal_reason'),
   trendingExcludedAt: time('trending_excluded_at'),
   published: boolean('published').notNull().default(true),
   score: integer('score').notNull().default(0),
@@ -84,8 +86,10 @@ export const comments = pgTable('comments', {
   createdAt: time('created_at').notNull(),
   gifSlug: varchar('gif_slug', { length: 180 }),
   parentId: uuid('parent_id').references((): AnyPgColumn => comments.id),
+  removedScope: text('removed_scope'),
 }, (t) => [index('comments_post_date').on(t.post, t.createdAt.desc(), t.id.desc()), index('comments_parent').on(t.parentId),
-  index('comments_author_account').on(t.authorAccount)]);
+  index('comments_author_account').on(t.authorAccount),
+  check('comments_removed_scope_check', sql`${t.removedScope} in ('community', 'site')`)]);
 
 export const commentLikes = pgTable('comment_likes', {
   comment: uuid('comment').notNull().references(() => comments.id, { onDelete: 'cascade' }),
@@ -130,7 +134,53 @@ export const reports = pgTable('reports', {
   account: uuid('account').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
   reason: text('reason').notNull(),
   createdAt: time('created_at').notNull(),
+  resolvedAt: time('resolved_at'),
 }, (t) => [primaryKey({ columns: [t.post, t.account] })]);
+
+export const communityMembers = pgTable('community_members', {
+  community: varchar('community', { length: 48 }).notNull().references(() => categories.id, { onDelete: 'cascade' }),
+  account: uuid('account').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+}, (t) => [primaryKey({ columns: [t.community, t.account] }), index('community_members_account').on(t.account, t.community)]);
+
+export const communityModerators = pgTable('community_moderators', {
+  community: varchar('community', { length: 48 }).notNull().references(() => categories.id, { onDelete: 'cascade' }),
+  account: uuid('account').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+}, (t) => [primaryKey({ columns: [t.community, t.account] })]);
+
+export const communityRestrictions = pgTable('community_restrictions', {
+  community: varchar('community', { length: 48 }).notNull().references(() => categories.id, { onDelete: 'cascade' }),
+  account: uuid('account').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  reason: text('reason').notNull(),
+}, (t) => [primaryKey({ columns: [t.community, t.account] })]);
+
+export const communityPins = pgTable('community_pins', {
+  community: varchar('community', { length: 48 }).primaryKey().references(() => categories.id, { onDelete: 'cascade' }),
+  post: varchar('post', { length: 96 }).notNull().references(() => posts.id, { onDelete: 'cascade' }),
+});
+
+export const communityAppeals = pgTable('community_appeals', {
+  post: varchar('post', { length: 96 }).notNull().references(() => posts.id, { onDelete: 'cascade' }),
+  removedAt: time('removed_at').notNull(),
+  body: text('body').notNull(),
+  createdAt: time('created_at').notNull(),
+  decision: text('decision'),
+}, (t) => [primaryKey({ columns: [t.post, t.removedAt] }),
+  check('community_appeals_decision_check', sql`${t.decision} in ('uphold', 'restore', 'closed')`)]);
+
+export const communityCommentReports = pgTable('community_comment_reports', {
+  comment: uuid('comment').notNull().references(() => comments.id, { onDelete: 'cascade' }),
+  account: uuid('account').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  reason: text('reason').notNull(),
+  createdAt: time('created_at').notNull(),
+  resolvedAt: time('resolved_at'),
+}, (t) => [primaryKey({ columns: [t.comment, t.account] })]);
+
+export const communityVisits = pgTable('community_visits', {
+  community: varchar('community', { length: 48 }).notNull().references(() => categories.id, { onDelete: 'cascade' }),
+  visitor: uuid('visitor').notNull(),
+  day: date('day').notNull(),
+  shared: boolean('shared').notNull(),
+}, (t) => [primaryKey({ columns: [t.community, t.visitor, t.day] }), index('community_visits_day').on(t.day)]);
 
 export const limits = pgTable('request_limits', {
   key: text('key').primaryKey(),

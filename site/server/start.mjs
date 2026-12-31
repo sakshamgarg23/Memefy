@@ -22,7 +22,7 @@ const server = createServer((request, response) => {
     } catch {
       return response.writeHead(400).end();
     }
-    const entry = ['/', '/admin', '/admin/', '/leaderboard', '/leaderboard/', '/create', '/create/'].includes(pathname) || /^\/(posts|u)\/[a-z0-9-]{1,96}\/?$/.test(pathname) ? '/index.html' : pathname;
+    const entry = ['/', '/admin', '/admin/', '/leaderboard', '/leaderboard/', '/create', '/create/', '/joined', '/joined/'].includes(pathname) || /^\/(posts|u|c)\/[a-z0-9-]{1,96}\/?$/.test(pathname) ? '/index.html' : pathname;
     const file = resolve(build, `.${entry}`);
     if (!file.startsWith(`${build}${sep}`)) return response.writeHead(404).end();
     const ext = extname(file).slice(1);

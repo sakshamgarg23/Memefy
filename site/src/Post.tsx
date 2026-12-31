@@ -1,13 +1,13 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react';
 import { ArrowLeft, Bookmark, Download, Ellipsis, Flag, Heart, MessageCircle, Play, Reply, Share2, UserRound, Volume2, VolumeX, X } from 'lucide-react';
-import { ApiError, type Account, type Comment, type Community, type Post, type Vote, postPath, request, send, timeAgo } from './community';
+import { ApiError, type Account, type Comment, type Community, type Post, type Vote, communityPath, postPath, request, send, timeAgo } from './community';
 import { AuthorName } from './Profile';
 import { ProfileAvatar } from './ProfileAvatar';
 import { GifPicker } from './GifPicker';
 import { LoadingSkeleton } from './Skeleton';
 import { klipyCustomerId, klipyGifs, klipySlugKey, registerKlipyShare, type KlipyGif } from './klipy';
 import type { OptimisticReactions } from './useOptimisticReactions';
-import { playPostVideoInView } from './postVideoPlayback';
+import { playPostVideo, playPostVideoInView, togglePostVideoSound } from './postVideoPlayback';
 import './post-detail.css';
 
 export function CommunityIcon({ id, name }: { id: string; name: string }) {
@@ -28,16 +28,12 @@ function PostVideo({ post, detail, onError }: { post: Post; detail: boolean; onE
   function togglePlayback() {
     const video = player.current;
     if (!video) return;
-    if (video.paused) void video.play().catch(() => {});
+    if (video.paused) void playPostVideo(video).catch(() => {});
     else video.pause();
   }
 
   function toggleSound() {
-    const video = player.current;
-    if (!video) return;
-    video.muted = !video.muted;
-    setMuted(video.muted);
-    if (!video.muted && video.paused) void video.play().catch(() => {});
+    if (player.current) togglePostVideoSound(player.current);
   }
 
   function toggleFullscreen() {
@@ -48,7 +44,7 @@ function PostVideo({ post, detail, onError }: { post: Post; detail: boolean; onE
 
   return (
     <div ref={frame} className="post-media post-media-video" style={{ '--video-ratio': ratio } as CSSProperties}>
-      <video ref={player} src={post.media} poster={post.poster ?? undefined} muted={muted} playsInline
+      <video ref={player} src={post.media} poster={post.poster ?? undefined} playsInline
         preload={detail ? 'metadata' : 'none'} aria-label={post.alt} onError={onError}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
         onVolumeChange={({ currentTarget }) => setMuted(currentTarget.muted)}
@@ -195,7 +191,12 @@ function PostAvatar({ id }: { id?: string | null }) {
   </span>;
 }
 
-function PostReport({ postId, onParticipate, onClose }: { postId: string; onParticipate: Participate; onClose: () => void }) {
+function PostReport({ postId, commentId, onParticipate, onClose }: {
+  postId: string;
+  commentId?: string;
+  onParticipate: Participate;
+  onClose: () => void;
+}) {
   const reasonId = useId();
   const titleId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -218,8 +219,9 @@ function PostReport({ postId, onParticipate, onClose }: { postId: string; onPart
     const resume = async () => {
       setSending(true);
       try {
-        const result = await send<{ alreadyReported: boolean }>(`/api/posts/${encodeURIComponent(postId)}/report`, 'POST', { reason });
-        setConfirmation(result.alreadyReported ? 'You already reported this post.' : 'Report sent to moderators.');
+        const target = commentId ? `/comments/${encodeURIComponent(commentId)}` : '';
+        const result = await send<{ alreadyReported: boolean }>(`/api/posts/${encodeURIComponent(postId)}${target}/report`, 'POST', { reason });
+        setConfirmation(result.alreadyReported ? 'You already sent a report.' : 'Report sent to moderators.');
       } catch (reason) {
         if (reason instanceof ApiError && reason.status === 401) onParticipate(resume, true);
         else setError((reason as Error).message);
@@ -233,7 +235,7 @@ function PostReport({ postId, onParticipate, onClose }: { postId: string; onPart
   return (
     <section className="post-report" aria-labelledby={titleId}>
       <div className="post-report-heading">
-        <h2 id={titleId} ref={heading} tabIndex={-1}>Report post</h2>
+        <h2 id={titleId} ref={heading} tabIndex={-1}>{commentId ? 'Report comment' : 'Report post'}</h2>
         <button className="icon-button" type="button" aria-label="Close report" onClick={onClose}>
           <X size={17} aria-hidden="true" />
         </button>
@@ -274,6 +276,8 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
   const [draft, setDraft] = useState('');
   const [replyTo, setReplyTo] = useState<Comment | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
+  const [reportComment, setReportComment] = useState<string | null>(null);
+  const commentReportButton = useRef<HTMLButtonElement>(null);
   const options = useRef<HTMLDetailsElement>(null);
   const optionsButton = useRef<HTMLElement>(null);
   const commentInput = useRef<HTMLTextAreaElement>(null);
@@ -422,7 +426,7 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
         <PostAvatar id={post.authorAvatarId} />
         <div>
           <strong><AuthorName id={post.authorId} name={post.authorId ? `@${post.author}` : post.author} /></strong>
-          <p>{community.name} · {timeAgo(post.createdAt)}</p>
+          <p><a href={communityPath(community.id)}>{community.name}</a> · {timeAgo(post.createdAt)}</p>
         </div>
       </div>
       <h1 className="post-page-title">{post.title}</h1>
@@ -492,6 +496,7 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
               const liked = reactions.optimistic(likePath, baseline);
               const count = (confirmed?.count ?? comment.likes ?? 0) + Number(liked) - Number(baseline);
               return <li key={comment.id} id={`comment-${comment.id}`} className={comment.parentId ? 'comment-reply' : undefined}>
+                {comment.removed ? <p className="muted">Comment removed by a moderator.</p> : <>
                 <PostAvatar id={comment.authorAvatarId} />
                 <div className="comment-content">
                   <div className="comment-byline">
@@ -516,8 +521,16 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
                       <Heart size={16} aria-hidden="true" />
                       <span>{count.toLocaleString()}</span>
                     </button>}
+                    {platform && <button type="button" className="comment-action" aria-label={`Report comment by ${comment.author}`}
+                      aria-expanded={reportComment === comment.id} onClick={event => {
+                        commentReportButton.current = event.currentTarget;
+                        setReportComment(reportComment === comment.id ? null : comment.id);
+                      }}><Flag size={15} aria-hidden="true" /></button>}
                   </div>
+                  {reportComment === comment.id && <PostReport postId={post.id} commentId={comment.id} onParticipate={onParticipate}
+                    onClose={() => { setReportComment(null); commentReportButton.current?.focus(); }} />}
                 </div>
+                </>}
               </li>;
             })}
           </ul>

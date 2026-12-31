@@ -2,7 +2,7 @@ import { asc } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { z } from 'zod';
-import { accounts, categories, comments, mediaJobs, posts, usernamePool } from './schema.js';
+import { accounts, categories, comments, communityMembers, mediaJobs, posts, usernamePool } from './schema.js';
 
 export const databaseUrlSchema = z.url({ protocol: /^postgres(?:ql)?$/ });
 
@@ -45,7 +45,8 @@ export function openPlatformDatabase(options: PoolOptions): PlatformDatabase & {
   return {
     pool,
     async ready() {
-      await db.select({ id: categories.id }).from(categories).limit(1);
+      await db.select({ rules: categories.rules }).from(categories).limit(1);
+      await db.select({ community: communityMembers.community }).from(communityMembers).limit(1);
       await db.select({ published: posts.published }).from(posts).limit(1);
       await db.select({ post: mediaJobs.post }).from(mediaJobs).limit(1);
       await db.select({ parentId: comments.parentId, gifSlug: comments.gifSlug }).from(comments).limit(1);

@@ -6,6 +6,7 @@ import { BrandLogo } from './BrandLogo';
 import { CommunityIcon } from './Post';
 import { ThemeToggle } from './ThemeToggle';
 import { AdminModeration } from './AdminModeration';
+import { AdminCommunities } from './AdminCommunities';
 import './admin.css';
 
 interface TrafficCounts {
@@ -172,6 +173,7 @@ export function Admin() {
             </div>
             <div className="admin-panels">
               {stats.registeredUsers != null && <AdminModeration refreshToken={refresh} refreshedAt={stats.asOf} />}
+              {stats.registeredUsers != null && <AdminCommunities onCreated={() => setRefresh(previous => previous + 1)} />}
               <section className="admin-panel" aria-labelledby="bot-signals">
                 <h2 id="bot-signals">Bot signals</h2>
                 <p>Traffic estimates use browser check-ins, crawler signatures, and automation signals.</p>

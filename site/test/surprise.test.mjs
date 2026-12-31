@@ -28,3 +28,12 @@ test('surprises prefer posts outside the viewport and put recently shown picks l
   const allSeen = trackSurprise(shownBoth, office, 'picked', now + 20);
   assert.equal(pickSurprise(posts, allSeen, now + 20).id, 'dog');
 });
+
+test('joining a community boosts relevant picks while keeping unseen posts first', () => {
+  const posts = [dog, office];
+  const joined = { joined: ['animals'] };
+  assert.equal(pickSurprise(posts, [], now).id, 'office');
+  assert.equal(pickSurprise(posts, [], now, joined).id, 'dog');
+  const seen = trackSurprise([], dog, 'picked', now);
+  assert.equal(pickSurprise(posts, seen, now, joined).id, 'office');
+});

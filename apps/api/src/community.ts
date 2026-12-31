@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { leaderboard } from './leaderboard.js';
+import { checkCommunityPosting, registerCommunities, writeInCommunity } from './communities.js';
 import type { Mailer } from './mailbox.js';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -100,6 +101,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     });
   }
   let guestBoard: { expires: number; data: ReturnType<typeof leaderboard> } | undefined;
+  registerCommunities(app, pool, auth, () => { publicFeed.clear(); guestBoard = undefined; });
   app.get('/api/leaderboard', async (request, reply) => {
     const viewer = await auth.session(request);
     if (viewer?.id) {
@@ -137,32 +139,36 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     if (!record) throw new HttpError(404, 'This profile is unavailable.');
     const { board_unlocked, ...profile } = record;
     const owner = viewer?.id === id;
-    const [recentPosts, recentComments, totals] = await Promise.all([
+    const [recentPosts, recentComments, totals, removals] = await Promise.all([
       pool.query(`select id,title,kind,(case when kind='image' then media else poster end) as preview,alt,score,
         created_at::float8 as "createdAt" from posts where author_account=$1 and published and hidden_at is null
         order by created_at desc,id desc limit 24`, [id]),
       pool.query(`select c.id,c.post,p.title,c.body,c.gif_slug is not null as "hasGif",c.created_at::float8 as "createdAt"
-        from comments c join posts p on p.id=c.post and p.published and p.hidden_at is null where c.author_account=$1
+        from comments c join posts p on p.id=c.post and p.published and p.hidden_at is null where c.author_account=$1 and c.removed_scope is null
         order by c.created_at desc,c.id desc limit 24`, [id]),
       pool.query<{ posts: number; moxies: number; comments: number; weeklyRank: number | null }>(`
         select count(*)::int as posts,coalesce(sum(score),0)::int as moxies,
         (select count(*)::int from comments c join posts p on p.id=c.post and p.published and p.hidden_at is null
-          where c.author_account=$1) as comments,
+          where c.author_account=$1 and c.removed_scope is null) as comments,
         case when $2::boolean then (
           select r.rank from (select date_trunc('week',now() at time zone 'Asia/Kolkata') as start) week
           cross join lateral board_ranks(week.start at time zone 'Asia/Kolkata',
             (week.start+interval '1 week') at time zone 'Asia/Kolkata') r where r.id=$1
         ) end as "weeklyRank"
         from posts where author_account=$1 and published and hidden_at is null`, [id, owner && board_unlocked]),
+      owner ? pool.query<{ id: string; title: string }>(
+        'select id,title from posts where author_account=$1 and hidden_at is not null ' +
+        'and community_removal_reason is not null order by hidden_at desc limit 24', [id]) : undefined,
     ]);
     const { weeklyRank, ...stats } = totals.rows[0]!;
-    return { ...profile, posts: recentPosts.rows, comments: recentComments.rows, stats, ...(owner ? { weeklyRank } : {}) };
+    return { ...profile, posts: recentPosts.rows, comments: recentComments.rows, stats,
+      ...(owner ? { weeklyRank, communityRemovals: removals?.rows ?? [] } : {}) };
   });
 
   app.get('/api/posts', async (request) => {
     const account = await auth.session(request);
     const input = parse(feedFields, request.query);
-    if (input.saved && !account) return { communities: await options.listCategories(), posts: [], nextCursor: null, clips: [] };
+    if ((input.saved || input.joined) && !account?.id) return { communities: await options.listCategories(), posts: [], nextCursor: null, clips: [] };
     if (account || input.q || input.cursor) return loadFeed(input, account?.id ?? null);
     const key = JSON.stringify(input);
     const cached = publicFeed.get(key);
@@ -208,11 +214,15 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     const viewer = await auth.session(request);
     await store.find(id, viewer?.id ?? null);
     const before = parse(z.object({ before: z.coerce.number().int().positive().default(Number.MAX_SAFE_INTEGER) }), request.query).before;
-    const { rows } = await pool.query(`select c.id,coalesce(a.handle,c.author) as author,c.author_account as "authorId",
-      a.avatar_id::text as "authorAvatarId",c.body,
-      c.gif_slug as "gifSlug",c.parent_id as "parentId",coalesce(pa.handle,p.author) as "parentAuthor",c.created_at::float8 as "createdAt",
-      (select count(*)::int from comment_likes l where l.comment=c.id) as likes,
-      exists(select 1 from comment_likes l where l.comment=c.id and l.account=$3) as liked
+    const { rows } = await pool.query(`select c.id,c.removed_scope is not null as removed,
+      case when c.removed_scope is null then coalesce(a.handle,c.author) else 'Removed comment' end as author,
+      case when c.removed_scope is null then c.author_account end as "authorId",
+      case when c.removed_scope is null then a.avatar_id::text end as "authorAvatarId",
+      case when c.removed_scope is null then c.body else '' end as body,
+      case when c.removed_scope is null then c.gif_slug end as "gifSlug",c.parent_id as "parentId",
+      case when p.removed_scope is null then coalesce(pa.handle,p.author) end as "parentAuthor",c.created_at::float8 as "createdAt",
+      case when c.removed_scope is null then (select count(*)::int from comment_likes l where l.comment=c.id) else 0 end as likes,
+      c.removed_scope is null and exists(select 1 from comment_likes l where l.comment=c.id and l.account=$3) as liked
       from comments c left join accounts a on a.id=c.author_account left join comments p on p.id=c.parent_id
       left join accounts pa on pa.id=p.author_account where c.post=$1 and c.created_at<$2 order by c.created_at desc,c.id desc limit 100`,
     [id, before, viewer?.id ?? null]);
@@ -228,7 +238,12 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
       parentId: uuid.optional(),
     }).refine((comment) => Boolean(comment.body || comment.gifSlug)), request.body);
     if (gifSlug && !gifAppKey()) throw new HttpError(503, 'GIF replies are unavailable.');
-    const comment = await store.comment(parse(params, request.params).id, account.id, account.handle, body, gifSlug ?? null, parentId ?? null);
+    const { id } = parse(params, request.params);
+    const { rows: [post] } = await pool.query<{ community: string }>(
+      'select community from posts where id=$1 and published and hidden_at is null', [id]);
+    if (!post) throw new HttpError(404, 'This post is unavailable.');
+    const comment = await writeInCommunity(pool, post.community, account.id,
+      client => store.comment(id, account.id, account.handle, body, gifSlug ?? null, parentId ?? null, client));
     publicFeed.clear();
     return comment;
   });
@@ -239,7 +254,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     const { id, commentId } = parse(z.object({ id: postId, commentId: uuid }), request.params);
     const { liked } = parse(z.object({ liked: z.boolean() }), request.body);
     const visibleComment = `select c.id from comments c join posts p on p.id=c.post
-      where c.id=$1 and c.post=$3 and p.published and p.hidden_at is null`;
+      where c.id=$1 and c.post=$3 and c.removed_scope is null and p.published and p.hidden_at is null`;
     if (liked) await pool.query(`insert into comment_likes(comment,account) select target.id,$2 from (${visibleComment}) target
       on conflict do nothing`, [commentId, account.id, id]);
     else await pool.query(`delete from comment_likes where comment in (${visibleComment}) and account=$2`, [commentId, account.id, id]);
@@ -317,14 +332,13 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
         'select 1 from posts where id=$1 and author_account is not distinct from $2 and media=$3',
         [id, author.id, media]);
       if ((await existing()).rowCount) return store.find(id, author.id);
-      const category = await pool.query('select 1 from categories where id=$1', [community]);
-      if (!category.rowCount) throw new HttpError(400, 'Choose a community.');
+      await checkCommunityPosting(pool, community, author.id);
       const kind = await r2.publish(author.key, name, type);
       try {
-        const inserted = await pool.query(`
+        const inserted = await writeInCommunity(pool, community, author.id, client => client.query(`
           insert into posts(id,title,community,author,body,kind,media,alt,tags,created_at,published,author_account)
           values($1,$2,$3,$4,$5,$6,$7,$8,'',$9,true,$10) on conflict(id) do nothing returning id`,
-        [id, title, community, author.handle, body, kind, media, alt || title, Date.now(), author.id]);
+        [id, title, community, author.handle, body, kind, media, alt || title, Date.now(), author.id]));
         if (!inserted.rowCount && !(await existing()).rowCount) throw new HttpError(409, 'This upload is unavailable.');
         publicFeed.clear();
         return reply.code(inserted.rowCount ? 201 : 200).send(await store.find(id, author.id));
@@ -384,11 +398,14 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
           const values = [id, meta.title, meta.community, author.handle, meta.body, format.kind, `/media/${name}`, meta.alt || meta.title, Date.now()];
           const insert = `insert into posts(id,title,community,author,body,kind,media,alt,tags,created_at,published,author_account)
             values($1,$2,$3,$4,$5,$6,$7,$8,'',$9,$10,$11) returning id`;
-          if (options.processMedia) {
-            await pool.query(`with pending as (${insert})
-              insert into media_jobs(post,owner,source,available_at) select id,$11,$12,$9 from pending`,
-            [...values, false, admin ? null : author.id, name]);
-          } else await pool.query(insert, [...values, true, admin ? null : author.id]);
+          const owner = admin ? null : author.id;
+          await writeInCommunity(pool, meta.community, owner, async client => {
+            if (options.processMedia) {
+              await client.query(`with pending as (${insert})
+                insert into media_jobs(post,owner,source,available_at) select id,$11,$12,$9 from pending`,
+              [...values, false, owner, name]);
+            } else await client.query(insert, [...values, true, owner]);
+          });
         } catch (error) {
           await rm(temporary, { force: true });
           await rm(path, { force: true });

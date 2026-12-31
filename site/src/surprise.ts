@@ -36,8 +36,8 @@ export function trackSurprise(activity: SurpriseActivity, post: Post, signal: Su
 }
 
 export function pickSurprise(posts: Post[], activity: SurpriseActivity, now: number, {
-  accountId, onScreen,
-}: { accountId?: string; onScreen?: ReadonlySet<string> } = {}): Post | undefined {
+  accountId, onScreen, joined = [],
+}: { accountId?: string; onScreen?: ReadonlySet<string>; joined?: readonly string[] } = {}): Post | undefined {
   const byId = new Map(activity.map(item => [item.id, item]));
   const communities = new Map<string, number>();
   const formats = new Map<Post['kind'], number>();
@@ -63,7 +63,8 @@ export function pickSurprise(posts: Post[], activity: SurpriseActivity, now: num
     const ageInDays = Math.max(0, now - post.createdAt) / DAY_MS;
     const engagement = Math.log1p(Math.max(0, post.score) + post.commentCount);
     const onScreenPenalty = onScreen?.has(post.id) ? 1.2 : 0;
-    return engagement + 1.5 / (1 + ageInDays / 3) - onScreenPenalty +
+    const membership = joined.includes(post.community) ? 0.7 : 0;
+    return engagement + 1.5 / (1 + ageInDays / 3) - onScreenPenalty + membership +
       1.5 * Math.log1p(communities.get(post.community) ?? 0) +
       0.35 * Math.log1p(formats.get(post.kind) ?? 0);
   }

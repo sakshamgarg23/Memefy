@@ -38,6 +38,7 @@ export interface Account {
 export interface Comment {
   id: string;
   author: string;
+  removed?: boolean;
   authorId?: string | null;
   authorAvatarId?: string | null;
   body: string;
@@ -96,6 +97,10 @@ export function timeAgo(timestamp: number) {
 
 export function postPath(id: string) {
   return `/posts/${encodeURIComponent(id)}`;
+}
+
+export function communityPath(id: string) {
+  return '/c/' + encodeURIComponent(id);
 }
 
 export function profilePath(id: string) {
