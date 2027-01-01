@@ -12,7 +12,8 @@ import { contentTypes, detectMedia, sendFile } from '../../../site/server/media.
 import { findReactionGif } from '../../../site/shared/media-catalog.mjs';
 import { digest, HttpError, identity, parse, uuid } from './identity.js';
 import type { managedAuth } from './neon-auth.js';
-import { feedFields, moderationFields, moderationFilters, postFields, postId, posts, type Pool } from './posts.js';
+import { feedFields, moderationFields, moderationFilters, pageSize, postFields, postId, posts, type Pool } from './posts.js';
+import { homeFeed, homeInput, impressionInput } from './home-feed.js';
 import { r2Storage, uploadExtensions, uploadLimit, uploadTypes } from './r2.js';
 
 const crawler = /bot\b|crawler|spider|headless|lighthouse|^curl\/|^wget\/|^undici/i;
@@ -39,6 +40,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
   const { pool, secure } = options;
   const auth = identity(pool, secure, options.adminPassword, options.mailer, options.managed);
   const store = posts(pool);
+  const home = homeFeed(pool);
   const r2 = options.r2 && r2Storage(options.r2);
   const backgroundVideo = options.backgroundVideo;
   const videos = r2 && backgroundVideo && cloudVideoJobs(pool, r2, backgroundVideo.ffmpeg, (job, error) => {
@@ -189,6 +191,32 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     return { ...profile, posts: recentPosts.rows, comments: recentComments.rows, stats,
       ...(owner ? { weeklyRank, communityRemovals: removals?.rows ?? [],
         videoUploads: uploads?.rows.map(({ id, title, status }) => ({ id, title, status })) } : {}) };
+  });
+
+  app.post('/api/home', { bodyLimit: 1_250_000 }, async (request, reply) => {
+    const { guestViews = [] } = parse(homeInput, request.body);
+    const account = await auth.session(request);
+    const viewer = account?.id ?? null;
+    const id = viewer ?? auth.visitor(request, reply);
+    const [communities, ids, clips] = await Promise.all([
+      options.listCategories(), home.rank((viewer ? 'account:' : 'guest:') + id, viewer, viewer ? [] : guestViews), store.clips(viewer),
+    ]);
+    return { communities, clips, posts: await store.byIds(ids.slice(0, pageSize), viewer), remainingIds: ids.slice(pageSize) };
+  });
+
+  app.post('/api/home/page', { bodyLimit: 4_096 }, async (request) => {
+    const { ids } = parse(z.object({ ids: z.array(postId).min(1).max(pageSize) }), request.body);
+    const account = await auth.session(request);
+    return { posts: await store.byIds([...new Set(ids)], account?.id ?? null) };
+  });
+
+  app.post('/api/home/impressions', { bodyLimit: 1_250_000 }, async (request, reply) => {
+    const account = await auth.requireAccount(request);
+    const { accountId, views } = parse(impressionInput, request.body);
+    if (account.id !== accountId) throw new HttpError(403, 'The signed-in account has changed.');
+    await auth.limit(reply, `home-impressions:${account.id}`, 24, 60_000);
+    await home.record(account.id, views);
+    return { recorded: true };
   });
 
   app.get('/api/posts', async (request) => {

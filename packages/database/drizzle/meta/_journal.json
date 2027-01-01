@@ -120,6 +120,13 @@
       "when": 1798809000000,
       "tag": "0016_google_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798810000000,
+      "tag": "0017_home_feed",
+      "breakpoints": true
     }
   ]
 }

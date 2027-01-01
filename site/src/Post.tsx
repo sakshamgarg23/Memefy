@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type RefCallback } from 'react';
 import { ArrowLeft, Bookmark, Download, Ellipsis, Flag, Heart, MessageCircle, Play, Reply, Share2, UserRound, Volume2, VolumeX, X } from 'lucide-react';
 import { ApiError, type Account, type Comment, type Community, type Post, type Vote, communityPath, postPath, request, send, timeAgo } from './community';
 import { AuthorName } from './Profile';
@@ -125,16 +125,17 @@ function PostToolbar({ post, actions, onOpen, desktopHome = false }: {
   );
 }
 
-export function PostCard({ post, community, actions, onOpen, onCommunity, desktopHome = false }: {
+export function PostCard({ post, community, actions, onOpen, onCommunity, desktopHome = false, impressionRef }: {
   post: Post;
   community: Community;
   actions: PostActions;
   onOpen: (event: MouseEvent<HTMLAnchorElement>, post: Post) => void;
   onCommunity: (id: string) => void;
   desktopHome?: boolean;
+  impressionRef?: RefCallback<HTMLElement>;
 }) {
   return (
-    <article className="post" data-feed-post={post.id}>
+    <article className="post" data-feed-post={post.id} data-post-impression={post.id} ref={impressionRef}>
       <header className="post-head">
         {desktopHome ? <>
           <PostAvatar id={post.authorAvatarId} />
@@ -260,7 +261,7 @@ function PostReport({ postId, commentId, onParticipate, onClose }: {
   );
 }
 
-export function PostPage({ post, community, actions, accountId, onBack, onUpdated, platform, onParticipate, refreshToken, reactions }: {
+export function PostPage({ post, community, actions, accountId, onBack, onUpdated, platform, onParticipate, refreshToken, reactions, impressionRef }: {
   post: Post;
   community: Community;
   actions: PostActions;
@@ -271,6 +272,7 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
   onParticipate: Participate;
   refreshToken: number;
   reactions: OptimisticReactions;
+  impressionRef?: RefCallback<HTMLDivElement>;
 }) {
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [commentsReadRevision, setCommentsReadRevision] = useState(0);
@@ -422,17 +424,19 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
           </div>
         </details>
       </header>
-      <div className="post-view-author">
-        <PostAvatar id={post.authorAvatarId} />
-        <div>
-          <strong><AuthorName id={post.authorId} name={post.authorId ? `@${post.author}` : post.author} /></strong>
-          <p><a href={communityPath(community.id)}>{community.name}</a> · {timeAgo(post.createdAt)}</p>
+      <div data-post-impression={post.id} ref={impressionRef}>
+        <div className="post-view-author">
+          <PostAvatar id={post.authorAvatarId} />
+          <div>
+            <strong><AuthorName id={post.authorId} name={post.authorId ? `@${post.author}` : post.author} /></strong>
+            <p><a href={communityPath(community.id)}>{community.name}</a> · {timeAgo(post.createdAt)}</p>
+          </div>
         </div>
+        <h1 className="post-page-title">{post.title}</h1>
+        {post.body && <p className="post-caption">{post.body}</p>}
+        <PostMedia post={post} detail />
+        <PostToolbar post={post} actions={actions} />
       </div>
-      <h1 className="post-page-title">{post.title}</h1>
-      {post.body && <p className="post-caption">{post.body}</p>}
-      <PostMedia post={post} detail />
-      <PostToolbar post={post} actions={actions} />
       {platform && reportOpen && <PostReport postId={post.id} onParticipate={onParticipate}
         onClose={() => { setReportOpen(false); optionsButton.current?.focus(); }} />}
       <section id="comments" className="discussion" aria-labelledby="comments-title">

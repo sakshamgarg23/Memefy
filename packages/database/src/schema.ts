@@ -82,7 +82,18 @@ export const votes = pgTable('votes', {
   post: varchar('post', { length: 96 }).notNull().references(() => posts.id, { onDelete: 'cascade' }),
   visitor: uuid('visitor').notNull(),
   value: smallint('value').notNull(),
-}, (t) => [primaryKey({ columns: [t.post, t.visitor] }), check('votes_value', sql`${t.value} in (-1, 1)`)]);
+}, (t) => [primaryKey({ columns: [t.post, t.visitor] }), check('votes_value', sql`${t.value} in (-1, 1)`),
+  index('votes_positive_visitor').on(t.visitor, t.post).where(sql`${t.value} = 1`)]);
+
+export const postImpressions = pgTable('post_impressions', {
+  account: uuid('account').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  post: varchar('post', { length: 96 }).notNull().references(() => posts.id, { onDelete: 'cascade' }),
+  viewedAt: time('viewed_at').notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.account, t.post] }),
+  index('post_impressions_account_viewed').on(t.account, t.viewedAt, t.post),
+  index('post_impressions_post').on(t.post),
+]);
 
 export const comments = pgTable('comments', {
   id: uuid('id').primaryKey(),

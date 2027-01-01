@@ -38,7 +38,7 @@ interface PostRow {
   trendRank: number;
   totalPosts?: number;
 }
-const pageSize = 20;
+export const pageSize = 20;
 const cursorFields = z.tuple([z.number().int(), z.number().int().nonnegative(), postId]);
 const trendCursorFields = z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative(), postId, z.number().int().nonnegative()]);
 const searchVector = "to_tsvector('simple', p.title || ' ' || p.body || ' ' || p.alt || ' ' || p.tags || ' ' || p.author)";
@@ -56,6 +56,15 @@ const joins = `left join votes v on v.post=p.id and v.visitor=$1
   left join bookmarks b on b.post=p.id and b.account=$1 left join accounts a on a.id=p.author_account`;
 
 export function posts(pool: Pool) {
+  async function byIds(ids: string[], viewer: string | null) {
+    if (!ids.length) return [];
+    const { rows } = await pool.query(`select ${projection}
+      from unnest($2::varchar[]) with ordinality as requested(id,position)
+      join posts p on p.id=requested.id ${joins}
+      where p.hidden_at is null and p.published order by requested.position`, [viewer, ids]);
+    return rows;
+  }
+
   async function find(id: string, viewer: string | null, reader: Pick<Pool, 'query'> = pool) {
     const { rows } = await reader.query(`select ${projection} from posts p ${joins} where p.id=$2 and p.hidden_at is null and p.published`, [viewer, id]);
     if (!rows[0]) throw new HttpError(404, 'This post is unavailable.');
@@ -209,5 +218,5 @@ export function posts(pool: Pool) {
     return { comment: { ...comment, ...inserted }, post: await find(post, viewer, writer) };
   }
 
-  return { find, feed, clips, moderationList, moderate, engage, comment };
+  return { find, byIds, feed, clips, moderationList, moderate, engage, comment };
 }

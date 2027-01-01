@@ -21,6 +21,7 @@ import { trendingScore } from './trending';
 import { Leaderboard } from './Leaderboard';
 import { LoadingSkeleton, PostSkeleton } from './Skeleton';
 import { useOptimisticReactions } from './useOptimisticReactions';
+import { guestViews, syncHomeViews, useHomeImpressions } from './home-impressions';
 import { pickSurprise, readSurpriseActivity, trackSurprise, type SurpriseActivity, type SurpriseSignal } from './surprise';
 import './desktop-home.css';
 const boardPath = () => /^\/leaderboard\/?$/.test(location.pathname);
@@ -39,7 +40,7 @@ const NAV = [
 ] as const;
 const HOME_NAV = NAV.filter(({ id }) => id !== 'trending' && id !== 'videos');
 const SAVE_KEY = 'memeify:saved';
-interface FeedPage { communities: Community[]; posts: Post[]; nextCursor?: string | null; totalPosts?: number; clips?: Post[] }
+interface FeedPage { communities: Community[]; posts: Post[]; nextCursor?: string | null; totalPosts?: number; clips?: Post[]; remainingIds?: string[] }
 
 function linkedPost() {
   if (isComposerPath()) return null;
@@ -79,6 +80,8 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [platform, setPlatform] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
+  const [accountReady, setAccountReady] = useState(false);
+  const impressionRef = useHomeImpressions(accountReady, account?.id);
   const [signingIn, setSigningIn] = useState(false);
   const [guestProfileEntry, setGuestProfileEntry] = useState(false);
   const [focusSettingsOpen, setFocusSettingsOpen] = useState(false);
@@ -91,6 +94,9 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const navigation = useRef<HTMLDialogElement>(null);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [homeRemaining, setHomeRemaining] = useState<string[]>([]);
+  const homeSentinel = useRef<HTMLDivElement>(null);
+  const moreRequest = useRef<number | undefined>(undefined);
   const [feedTotal, setFeedTotal] = useState<{ query: string; accountId?: string; count: number } | null>(null);
   const [moreLoading, setMoreLoading] = useState(false);
   const [moreError, setMoreError] = useState('');
@@ -144,6 +150,8 @@ export function App() {
   if (view === 'joined') filters.set('joined', '1');
   if (queryText) filters.set('q', queryText);
   const feedQuery = filters.toString();
+  const personalizedHome = view === 'home' && !queryText;
+  const canLoadMore = Boolean(cursor || homeRemaining.length);
   const totalPosts = feedTotal?.query === feedQuery && feedTotal.accountId === account?.id ? feedTotal.count : undefined;
   // Saved entries stay in the loaded page until the next fetch, so adjust the snapshot for removals.
   const shownPosts = totalPosts === undefined ? (loading || loadError ? undefined : visible.length)
@@ -250,7 +258,8 @@ export function App() {
           }
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => { if (!controller.signal.aborted) setAccountReady(true); });
     return () => controller.abort();
   }, []);
 
@@ -287,16 +296,28 @@ export function App() {
   }, [composing, openPost?.id, openPost?.title]);
 
   useEffect(() => {
-    if (openId) return;
+    loadVersion.current++;
+    if (openId || (personalizedHome && !accountReady)) return;
     const controller = new AbortController();
     const readRevision = reactions.readRevision();
-    loadVersion.current++;
     setLoading(true);
     setCursor(null);
+    setHomeRemaining([]);
     setMoreLoading(false);
     setMoreError('');
     setLoadError('');
-    request<FeedPage>(`/api/posts?${feedQuery}`, { signal: controller.signal })
+    const regularFeed = () => request<FeedPage>(`/api/posts?${feedQuery}`, { signal: controller.signal });
+    async function readFeed() {
+      if (!personalizedHome) return regularFeed();
+      await syncHomeViews(account?.id).catch(() => {});
+      try {
+        return await send<FeedPage>('/api/home', 'POST', account ? {} : { guestViews: guestViews() }, controller.signal);
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 405)) return regularFeed();
+        throw error;
+      }
+    }
+    readFeed()
       .then((data) => {
         if (controller.signal.aborted) return;
         setCommunities(data.communities);
@@ -312,13 +333,14 @@ export function App() {
           return [...recent, ...page];
         });
         setCursor(data.nextCursor ?? null);
+        setHomeRemaining(data.remainingIds ?? []);
         setRemoteClips((data.clips ?? []).map(post => withRecentReactions(post, readRevision)));
-        if (data.nextCursor !== undefined) setPlatform(true);
+        if (data.nextCursor !== undefined || data.remainingIds !== undefined) setPlatform(true);
       })
       .catch((error: Error) => { if (!controller.signal.aborted) setLoadError(error.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [reload, feedQuery, account?.id, openId]);
+  }, [reload, feedQuery, personalizedHome, accountReady, account?.id, openId]);
 
   useEffect(() => {
     if (!openId) return;
@@ -336,21 +358,39 @@ export function App() {
   }, [openId, platform, account?.id, reload]);
 
   async function loadMore() {
-    if (!cursor || moreLoading) return;
     const version = loadVersion.current;
+    if (!canLoadMore || moreRequest.current === version) return;
+    moreRequest.current = version;
     const readRevision = reactions.readRevision();
     setMoreLoading(true);
     setMoreError('');
     try {
-      const page = await request<FeedPage>(`/api/posts?${feedQuery}&cursor=${encodeURIComponent(cursor)}`);
+      const ids = homeRemaining.slice(0, 20);
+      const page = ids.length
+        ? await send<{ posts: Post[]; nextCursor?: never }>('/api/home/page', 'POST', { ids })
+        : await request<FeedPage>(`/api/posts?${feedQuery}&cursor=${encodeURIComponent(cursor!)}`);
       if (loadVersion.current !== version) return;
       setPosts((previous) => [...previous, ...page.posts.filter((post) => !previous.some((item) => item.id === post.id))
         .map(post => withRecentReactions(post, readRevision))]);
-      setCursor(page.nextCursor ?? null);
+      if (ids.length) setHomeRemaining(homeRemaining.slice(ids.length));
+      else setCursor(page.nextCursor ?? null);
     } catch (reason) {
       if (loadVersion.current === version) setMoreError((reason as Error).message);
-    } finally { if (loadVersion.current === version) setMoreLoading(false); }
+    } finally {
+      if (moreRequest.current === version) moreRequest.current = undefined;
+      if (loadVersion.current === version) setMoreLoading(false);
+    }
   }
+
+  useEffect(() => {
+    const sentinel = homeSentinel.current;
+    if (!sentinel || !homeRemaining.length || loading || moreLoading || moreError || !('IntersectionObserver' in window)) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) void loadMore();
+    }, { rootMargin: '400px' });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [homeRemaining, loading, moreLoading, moreError, onPostList]);
 
 
   useEffect(() => {
@@ -445,6 +485,7 @@ export function App() {
   }
 
   function refresh() {
+    if (personalizedHome && onPostList) window.scrollTo({ top: 0 });
     setLoadError('');
     setLoading(true);
     setReload((previous) => previous + 1);
@@ -807,7 +848,7 @@ export function App() {
             {account && <CommunityAppeal key={account.id + ':' + openId} postId={openId} />}</> : openPost && openCommunity
             ? <PostPage key={openPost.id} post={openPost} community={openCommunity} actions={actions(openPost)} accountId={account?.id} refreshToken={reload}
               onUpdated={(post) => updatePostFields(post.id, { commentCount: post.commentCount })}
-              platform={platform} onBack={backToFeed} onParticipate={canParticipate} reactions={reactions} />
+              platform={platform} onBack={backToFeed} onParticipate={canParticipate} reactions={reactions} impressionRef={impressionRef} />
             : <LoadingSkeleton label="Loading post…"><PostSkeleton detail /></LoadingSkeleton>}
         </main> : <main className="feed" id="feed">
           {mobile && <div className="mobile-feed-tabs" role="group" aria-label="Feed views">
@@ -839,7 +880,7 @@ export function App() {
               disabled={!visible.length || loading} onClick={surpriseMe}><Shuffle size={16} aria-hidden="true" /> Surprise me</button>}
             {!desktopHome && view === 'trending' && <span className="muted">Past 7 days</span>}
             <div className="feed-info">
-              <span aria-live="polite">{shownPosts !== undefined && `${shownPosts.toLocaleString()} ${shownPosts === 1 ? 'post' : 'posts'}${cursor && totalPosts === undefined ? ' loaded' : ''}`}</span>
+              <span aria-live="polite">{shownPosts !== undefined && `${shownPosts.toLocaleString()} ${shownPosts === 1 ? 'post' : 'posts'}${canLoadMore && totalPosts === undefined ? ' loaded' : ''}`}</span>
               <button type="button" className="icon-button" aria-label="Refresh feed" disabled={loading} onClick={refresh}><RefreshCw size={17} aria-hidden="true" /></button>
             </div>
           </div>
@@ -853,11 +894,11 @@ export function App() {
               {visible.map((post) => {
                 const community = byId.get(post.community);
                 return community && <PostCard key={post.id} post={post} community={community} actions={actions(post)}
-                  onOpen={showPost} onCommunity={changeCommunity} desktopHome={desktopHome} />;
+                  onOpen={showPost} onCommunity={changeCommunity} desktopHome={desktopHome} impressionRef={loading ? undefined : impressionRef} />;
               })}
             </div>
           )}
-          {cursor && <div className="feed-more">
+          {canLoadMore && <div className="feed-more" ref={homeSentinel}>
             {moreError && <p role="alert">{moreError}</p>}
             <button className="button" type="button" onClick={() => void loadMore()} disabled={moreLoading}>
               {moreLoading ? 'Loading posts…' : 'Load more posts'}
