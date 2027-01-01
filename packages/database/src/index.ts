@@ -51,7 +51,7 @@ export function openPlatformDatabase(options: PoolOptions): PlatformDatabase & {
       await db.select({ published: posts.published }).from(posts).limit(1);
       await db.select({ storage: mediaJobs.storage }).from(mediaJobs).limit(1);
       await db.select({ parentId: comments.parentId, gifSlug: comments.gifSlug }).from(comments).limit(1);
-      await db.select({ loginId: accounts.loginId, unlocked: accounts.boardUnlocked }).from(accounts).limit(1);
+      await db.select({ loginId: accounts.loginId, unlocked: accounts.boardUnlocked, googleAuthId: accounts.googleAuthId }).from(accounts).limit(1);
       await db.select({ key: usernamePool.key }).from(usernamePool).limit(1);
     },
     listCategories() {

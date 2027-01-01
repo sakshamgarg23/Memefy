@@ -14,6 +14,12 @@ import { managedAuth } from '../dist/neon-auth.js';
 test('verified Neon accounts keep their existing creator identity and cannot rank twice through email aliases', async t => {
   const { publicKey, privateKey } = await generateKeyPair('EdDSA');
   const key = { ...await exportJWK(publicKey), kid: 'test-key', alg: 'EdDSA' };
+  const googlePair = await generateKeyPair('RS256');
+  const googleKey = { ...await exportJWK(googlePair.publicKey), kid: 'google-test', alg: 'RS256' };
+  const googleClient = 'fixture.apps.googleusercontent.com';
+  const fetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (url, options) => String(url) === 'https://www.googleapis.com/oauth2/v3/certs'
+    ? Promise.resolve(Response.json({ keys: [googleKey] })) : fetch(url, options));
   const preview = 'https://preview.example.test';
   const production = 'https://moxio.example.test';
   let socialBody;
@@ -53,14 +59,22 @@ test('verified Neon accounts keep their existing creator identity and cannot ran
   const newHandles = ['first' + suffix, 'second' + suffix];
   const newSubject = randomUUID();
   const duplicateSubject = randomUUID();
+  const googleSubject = 'google-' + suffix;
+  const googleNewSubject = 'google-new-' + suffix;
+  let googleNonce;
   t.after(async () => {
     try {
       await db.pool.query('delete from request_limits where key=any($1)',
-        [[subject, newSubject, duplicateSubject].map(value => 'neon:sync:' + digest(value))]);
+        [[...[subject, newSubject, duplicateSubject].map(value => 'neon:sync:' + digest(value)),
+          ...(googleNonce ? ['pace:google:nonce:' + digest(googleNonce)] : [])]]);
       const { rows } = await db.pool.query('select id from accounts where neon_auth_id=$1', [newSubject]);
       if (rows[0]) await db.pool.query('update username_pool set reserved_for=null,claimed=false where reserved_for=$1', [rows[0].id]);
       await db.pool.query('delete from username_pool where key=any($1) and reserved_for=$2', [newHandles, id]);
       await db.pool.query('delete from accounts where id=$1 or neon_auth_id=$2', [id, newSubject]);
+      await db.pool.query(`update username_pool set reserved_for=null,claimed=false where reserved_for in
+        (select id from accounts where google_auth_id=$1)`, [googleNewSubject]);
+      await db.pool.query('delete from accounts where google_auth_id=$1', [googleNewSubject]);
+      await db.pool.query('delete from neon_auth."user" where id=$1', [subject]);
     } finally {
       await app.close();
       await new Promise(resolve => upstream.close(resolve));
@@ -68,10 +82,14 @@ test('verified Neon accounts keep their existing creator identity and cannot ran
   });
   await app.register(async scope => communityRoutes(scope, {
     pool: db.pool, secure: true, dataDir: tmpdir(), processMedia: false, listCategories: db.listCategories,
-    managed: managedAuth(issuer + '/auth', preview, undefined, new URL(production).hostname),
+    managed: managedAuth(issuer + '/auth', preview, undefined, new URL(production).hostname,
+      { origin: production, clientId: googleClient }),
   }));
   const { rows: [{ avatarId }] } = await db.pool.query(`insert into accounts(id, handle, login_id, password, mailbox_key, board_unlocked)
     values ($1,$2,$2,'test',$3,true) returning avatar_id::text as "avatarId"`, [id, handle, mailboxKey(email)]);
+  await db.pool.query('create schema if not exists neon_auth');
+  await db.pool.query('create table if not exists neon_auth."user"(id text primary key,banned boolean default false,"banExpires" timestamptz)');
+  await db.pool.query('insert into neon_auth."user"(id) values($1)', [subject]);
   const sync = token => app.inject({
     method: 'POST', url: '/api/account/neon/sync', payload: {},
     headers: { 'x-memeify-request': '1', authorization: 'Bearer ' + token },
@@ -149,4 +167,68 @@ test('verified Neon accounts keep their existing creator identity and cannot ran
   });
   assert.equal(exchange.statusCode, 200, exchange.body);
   assert.equal(forwardedVerifier, 'fixture_verifier');
+
+
+  const google = (path, { origin = production, cookie, payload = {} } = {}) => app.inject({
+    method: 'POST', url: '/api/neon-auth/google/' + path, payload,
+    headers: { host: new URL(origin).hostname, origin, 'x-memeify-request': '1', ...(cookie ? { cookie } : {}) },
+  });
+  assert.deepEqual((await google('challenge', { origin: preview })).json(), { clientId: null });
+  const challenge = await google('challenge');
+  assert.equal(challenge.statusCode, 200, challenge.body);
+  assert.equal(challenge.json().clientId, googleClient);
+  googleNonce = challenge.json().nonce;
+  assert.match(googleNonce, /^[a-f\d]{64}$/);
+  assert.match(String(challenge.headers['set-cookie']), /; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=600$/);
+  const cookie = String(challenge.headers['set-cookie']).split(';')[0] + '; __Secure-neon-auth.session_token=old';
+  const credential = ({ nonce = googleNonce, audience = googleClient, verified = true, address = email, sub = googleSubject } = {}) =>
+    new SignJWT({ email: address, email_verified: verified, nonce }).setProtectedHeader({ alg: 'RS256', kid: googleKey.kid })
+      .setSubject(sub).setIssuer('https://accounts.google.com').setAudience(audience)
+      .setIssuedAt().setExpirationTime('1m').sign(googlePair.privateKey);
+  const idToken = await credential();
+  assert.equal((await google('credential', { payload: { credential: idToken } })).statusCode, 400);
+  for (const options of [{ nonce: 'wrong' }, { audience: 'wrong' }, { verified: false }]) {
+    const rejected = await google('credential', { cookie, payload: { credential: await credential(options) } });
+    assert.equal(rejected.statusCode, 401, rejected.body);
+  }
+  const exchangeGoogle = () => google('credential', { cookie, payload: { credential: idToken } });
+  const logins = await Promise.all([exchangeGoogle(), exchangeGoogle()]);
+  assert.deepEqual(logins.map(result => result.statusCode).sort(), [200, 429]);
+  const login = logins.find(result => result.statusCode === 200);
+  assert.deepEqual(login.json().account, renamed);
+  assert.equal(socialBody.idToken, undefined);
+  assert.match(String(login.headers['set-cookie']), /__Host-moxio-google-session=[a-f0-9]{64}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=604800; Secure/);
+  assert.match(String(login.headers['set-cookie']), /__Host-moxio-google-nonce=;.*Max-Age=0/);
+  assert.match(String(login.headers['set-cookie']), /__Secure-neon-auth.session_token=;.*Max-Age=0/);
+  const sessionCookie = login.headers['set-cookie'].find(value => value.startsWith('__Host-moxio-google-session=')).split(';')[0];
+  const restoredGoogle = await app.inject({ url: '/api/account', headers: { cookie: sessionCookie } });
+  assert.deepEqual(restoredGoogle.json().account, renamed);
+  const { rows: [linked] } = await db.pool.query('select google_auth_id,neon_auth_id,board_unlocked from accounts where id=$1', [id]);
+  assert.equal(linked.google_auth_id, googleSubject);
+  assert.equal(linked.neon_auth_id, subject);
+  assert.equal(linked.board_unlocked, true);
+  await db.pool.query('update neon_auth."user" set banned=true where id=$1', [subject]);
+  assert.equal((await app.inject({ url: '/api/account', headers: { cookie: sessionCookie } })).statusCode, 403);
+  await db.pool.query('update neon_auth."user" set "banExpires"=now()-interval \'1 minute\' where id=$1', [subject]);
+  assert.deepEqual((await app.inject({ url: '/api/account', headers: { cookie: sessionCookie } })).json().account, renamed);
+  await db.pool.query('update neon_auth."user" set banned=false where id=$1', [subject]);
+  const signedOut = await app.inject({ method: 'POST', url: '/api/account/google/logout', payload: {},
+    headers: { cookie: sessionCookie, 'x-memeify-request': '1' } });
+  assert.equal(signedOut.statusCode, 200);
+  assert.equal(signedOut.json().signedOut, true);
+  assert.match(String(signedOut.headers['set-cookie']), /Max-Age=0/);
+  assert.equal((await app.inject({ url: '/api/account', headers: { cookie: sessionCookie } })).json().account, null);
+
+  const freshGoogle = await google('challenge');
+  const freshCookie = String(freshGoogle.headers['set-cookie']).split(';')[0];
+  const freshToken = await credential({ nonce: freshGoogle.json().nonce, sub: googleNewSubject, address: 'new.' + suffix + '@gmail.com' });
+  const freshLogin = await google('credential', { cookie: freshCookie, payload: { credential: freshToken } });
+  assert.equal(freshLogin.statusCode, 200, freshLogin.body);
+  assert.notEqual(freshLogin.json().account.id, id);
+  assert.equal(freshLogin.json().account.verified, true);
+  assert.ok(freshLogin.json().account.avatarId);
+  const thirdParty = await google('challenge');
+  const thirdPartyToken = await credential({ nonce: thirdParty.json().nonce, sub: 'third-party-' + suffix, address: suffix + '@example.test' });
+  const thirdPartyLogin = await google('credential', { cookie: String(thirdParty.headers['set-cookie']).split(';')[0], payload: { credential: thirdPartyToken } });
+  assert.equal(thirdPartyLogin.statusCode, 409, thirdPartyLogin.body);
 });

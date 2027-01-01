@@ -41,6 +41,10 @@ function fetchToken() {
 
 export async function loadNeonAccount(provision = false) {
   if (!provision) {
+    const { account } = await request<{ account: Account | null }>('/api/account');
+    if (account) return account;
+  }
+  if (!provision) {
     const session = await neonAuth().getSession();
     if (!session.data?.user.emailVerified) return null;
   }

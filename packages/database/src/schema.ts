@@ -28,6 +28,7 @@ export const accounts = pgTable('accounts', {
   boardUnlocked: boolean('board_unlocked').notNull().default(false),
   loginId: varchar('login_id', { length: 40 }).unique(),
   neonAuthId: text('neon_auth_id').unique(),
+  googleAuthId: text('google_auth_id').unique(),
   usernameChangeAfter: time('username_change_after'),
   avatarId: bigint('avatar_id', { mode: 'bigint' }).generatedAlwaysAsIdentity().unique(),
 }, (t) => [uniqueIndex('accounts_handle_lower').on(sql`lower(${t.handle})`)]);

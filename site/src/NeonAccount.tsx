@@ -1,10 +1,11 @@
 import '@fontsource/google-sans/latin-500.css';
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
-import type { Account } from './community';
+import { send, type Account } from './community';
 import { Modal } from './Modal';
 import { FocusSettingsButton } from './FocusMode';
-import { continueWithGoogle, emailCode, loadNeonAccount, neonAuth } from './neon-auth';
+import { GoogleSignInButton } from './GoogleSignInButton';
+import { clearNeonAccount, continueWithGoogle, emailCode, loadNeonAccount, neonAuth } from './neon-auth';
 
 type Step = 'sign-in' | 'sign-up' | 'verify' | 'forgot' | 'reset';
 const titles: Record<Step, string> = {
@@ -41,11 +42,11 @@ export function NeonAccountDialog({ initialError, onAccount, onClose, onOpenFocu
   }
 
   async function run(action: () => Promise<void>, method: 'email' | 'google' = 'email') {
-    if (pending) return;
+    if (pending) return false;
     setPending(method);
     setError('');
-    try { await action(); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not complete sign-in.'); }
+    try { await action(); return true; }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not complete sign-in.'); return false; }
     finally { setPending(null); }
   }
 
@@ -112,11 +113,13 @@ export function NeonAccountDialog({ initialError, onAccount, onClose, onOpenFocu
       <p className="auth-intro">{step === 'sign-up'
         ? 'Save the memes that make you laugh and come back whenever you need a lift.'
         : 'Your email stays private.'}</p>
-      <button className="auth-google" type="button" disabled={busy} aria-busy={pending === 'google'}
-        onClick={() => void run(continueWithGoogle, 'google')}>
-        <img src="/google-mark.png" width={18} height={18} alt="" />
-        {pending === 'google' ? 'Opening Google…' : 'Continue with Google'}
-      </button>
+      <GoogleSignInButton busy={busy} submitting={pending === 'google'}
+        onLegacy={() => void run(continueWithGoogle, 'google')}
+        onCredential={credential => run(async () => {
+          const { account } = await send<{ account: Account }>('/api/neon-auth/google/credential', 'POST', { credential });
+          clearNeonAccount();
+          onAccount(account);
+        }, 'google')} />
       <div className="auth-divider">or use email</div>
     </>}
     {step === 'forgot' && <p className="auth-intro">Enter the email you use to sign in.</p>}

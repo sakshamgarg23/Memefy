@@ -23,6 +23,8 @@ const passwordField = z.string().min(12).max(128);
 const loginField = z.string().trim().toLowerCase().regex(/^(?:[a-z0-9_]{3,28}|mm-[a-f0-9]{32})$/);
 
 type Account = { id: string; handle: string; avatarId: string; loginId: string | null; verified: boolean; usernameChangeAfter: number | null };
+export type GoogleAccount = { sub: string; email: string; authoritativeEmail: boolean };
+const googleSessionCookie = '__Host-moxio-google-session';
 
 export function usernameProblem(value: string) {
   if (!/^[a-z][a-z0-9_]{2,27}$/i.test(value)) return 'Use 3–28 letters, numbers, or underscores. Start with a letter.';
@@ -72,6 +74,19 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
   }
 
   async function session(request: FastifyRequest, admin = false) {
+    const googleToken = !admin && managed ? cookie(request, googleSessionCookie) : undefined;
+    if (googleToken && /^[a-f0-9]{64}$/.test(googleToken)) {
+      const { rows: [account] } = await pool.query<Account & { neonAuthId: string | null }>(
+        `select a.id,a.handle,a.avatar_id::text as "avatarId",null as "loginId",true as verified,
+          a.username_change_after::float8 as "usernameChangeAfter",a.neon_auth_id as "neonAuthId"
+         from sessions s join accounts a on a.id=s.account
+         where s.digest=$1 and s.expires_at>$2 and a.google_auth_id is not null`, [digest(googleToken), Date.now()]);
+      if (account) {
+        await checkNeonAccount(pool, account.neonAuthId);
+        const { neonAuthId, ...publicAccount } = account;
+        return publicAccount;
+      }
+    }
     if (managed && !admin) {
       const user = await managed.viewer(request);
       if (!user) return null;
@@ -194,10 +209,17 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
     setCookie(reply, name, '', 0, secure);
   }
 
-  async function issueSession(request: FastifyRequest, account: string | null, writer: Pick<Pool, 'query'> = pool) {
+  async function logoutGoogle(request: FastifyRequest, reply: FastifyReply) {
+    const token = cookie(request, googleSessionCookie);
+    if (token) await pool.query('delete from sessions where digest=$1 and account is not null', [digest(token)]);
+    setCookie(reply, googleSessionCookie, '', 0, true);
+    return Boolean(token);
+  }
+
+  async function issueSession(request: FastifyRequest, account: string | null, writer: Pick<Pool, 'query'> = pool, google = false) {
     const token = randomBytes(32).toString('hex');
     const lifetime = account === null ? 8 * 3600 : sessionSeconds;
-    const name = account === null ? 'memeify_operator' : 'memeify_session';
+    const name = google ? googleSessionCookie : account === null ? 'memeify_operator' : 'memeify_session';
     const previous = cookie(request, name);
     await writer.query(`with revoked as (delete from sessions where digest=$4 and (account is null)=$5)
       insert into sessions(digest,account,expires_at) values ($1,$2,$3)`,
@@ -245,6 +267,59 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
         account = { id, handle: name.handle, avatarId: created!.avatarId, usernameChangeAfter: null };
       }
       await client.query('commit');
+      return { account: { id: account.id, handle: account.handle, avatarId: account.avatarId, loginId: null,
+        verified: true, usernameChangeAfter: account.usernameChangeAfter } };
+    } catch (error) {
+      await client.query('rollback');
+      if (typeof error === 'object' && error && 'code' in error && error.code === '23505') {
+        throw new HttpError(409, 'Account linking changed. Sign in again to continue.');
+      }
+      throw error;
+    } finally { client.release(); }
+  }
+
+  async function checkNeonAccount(client: Pick<Pool, 'query'>, id: string | null) {
+    if (!id) return;
+    const { rows: [user] } = await client.query<{ banned: boolean }>(
+      'select (coalesce(banned,false) and ("banExpires" is null or "banExpires">now())) as banned from neon_auth."user" where id=$1', [id]);
+    if (!user || user.banned) throw new HttpError(403, 'This account is unavailable. Contact Moxio support.');
+  }
+
+  async function syncGoogle(user: GoogleAccount, request: FastifyRequest, reply: FastifyReply) {
+    await limit(reply, 'google:sync:' + digest(user.sub), 12, 60_000);
+    const key = mailboxKey(user.email);
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', ['neon:mail:' + key]);
+      const { rows } = await client.query<Account & { googleAuthId: string | null; neonAuthId: string | null; mailboxKey: string }>(
+        `select id,handle,avatar_id::text as "avatarId",username_change_after::float8 as "usernameChangeAfter",
+          google_auth_id as "googleAuthId",neon_auth_id as "neonAuthId",mailbox_key as "mailboxKey"
+         from accounts where google_auth_id=$1 or mailbox_key=$2 for update`, [user.sub, key]);
+      const existing = rows[0];
+      if (rows.length > 1 || (existing && (existing.mailboxKey !== key || (existing.googleAuthId && existing.googleAuthId !== user.sub)))) {
+        throw new HttpError(409, 'This email is already linked. Sign in using the email you originally verified.');
+      }
+      if (existing && !existing.googleAuthId && !user.authoritativeEmail) {
+        throw new HttpError(409, 'Use email sign-in to access this existing account.');
+      }
+      let account: Pick<Account, 'id' | 'handle' | 'avatarId' | 'usernameChangeAfter'>;
+      if (existing) {
+        await checkNeonAccount(client, existing.neonAuthId);
+        if (!existing.googleAuthId) await client.query('update accounts set google_auth_id=$2 where id=$1', [existing.id, user.sub]);
+        account = existing;
+      } else {
+        const id = randomUUID();
+        const name = await takeUsername(client);
+        const { rows: [created] } = await client.query<{ avatarId: string }>(
+          'insert into accounts(id,handle,mailbox_key,google_auth_id) values ($1,$2,$3,$4) returning avatar_id::text as "avatarId"',
+          [id, name.handle, key, user.sub]);
+        await client.query('update username_pool set claimed=true,reserved_for=$2 where key=$1', [name.key, id]);
+        account = { id, handle: name.handle, avatarId: created!.avatarId, usernameChangeAfter: null };
+      }
+      const session = await issueSession(request, account.id, client, true);
+      await client.query('commit');
+      setCookie(reply, session.name, session.token, session.lifetime, true);
       return { account: { id: account.id, handle: account.handle, avatarId: account.avatarId, loginId: null,
         verified: true, usernameChangeAfter: account.usernameChangeAfter } };
     } catch (error) {
@@ -360,6 +435,6 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
     return { signedIn: true };
   }
 
-  return { visitor, session, syncManaged, requireAccount, requireVerified, requestCode, verifyExisting, requireAdmin, authenticate,
+  return { visitor, session, syncManaged, syncGoogle, logoutGoogle, requireAccount, requireVerified, requestCode, verifyExisting, requireAdmin, authenticate,
     logout, adminLogin, limit, pace, pruneLimits, availability, rename };
 }

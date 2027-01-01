@@ -5,6 +5,7 @@ const config = z.object({
   DATABASE_URL: databaseUrlSchema,
   NEON_AUTH_BASE_URL: z.string().trim().regex(/^https:\/\/[a-z\d.-]+\.neon\.tech\/[a-z\d_-]+\/auth$/i).optional(),
   NEON_AUTH_ORIGIN: z.string().trim().regex(/^https:\/\/[a-z\d.-]+$/i).optional(),
+  GOOGLE_SIGN_IN_CLIENT_ID: z.string().trim().regex(/^[a-z\d-]+\.apps\.googleusercontent\.com$/i).optional(),
   R2_ACCOUNT_ID: z.string().trim().regex(/^[a-f\d]{32}$/i).optional(),
   R2_BUCKET: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/).optional(),
   R2_ACCESS_KEY_ID: z.string().trim().regex(/^[a-f\d]{32}$/i).optional(),

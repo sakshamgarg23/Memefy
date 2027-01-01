@@ -606,8 +606,11 @@ export function App() {
   async function signOut() {
     try {
       if (usesNeon) {
-        const { error } = await neonAuth().signOut();
-        if (error) throw new Error(error.message ?? 'Could not sign out.');
+        const { signedOut } = await send<{ signedOut: boolean }>('/api/account/google/logout', 'POST', {});
+        if (!signedOut) {
+          const { error } = await neonAuth().signOut();
+          if (error) throw new Error(error.message ?? 'Could not sign out.');
+        }
         clearNeonAccount();
       } else await send('/api/account/logout', 'POST', {});
       setAccount(null);

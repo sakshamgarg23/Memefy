@@ -96,14 +96,18 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     app.route({
       method: ['GET', 'POST'],
       url: '/api/neon-auth/*',
-      bodyLimit: 4096,
+      bodyLimit: 8192,
       handler: async (request, reply) => {
         await writeGuard(request);
         if (request.method === 'POST') await auth.limit(reply, 'neon:ip:' + digest(request.ip), 30, 600_000);
-        return proxy(request, reply);
+        return proxy(request, reply, (key, lifetime) => auth.pace(reply, key, lifetime, 1), auth.syncGoogle);
       },
     });
     app.post('/api/account/neon/sync', auth.syncManaged);
+    app.post('/api/account/google/logout', async (request, reply) => {
+      const signedOut = await auth.logoutGoogle(request, reply);
+      return { account: null, signedOut };
+    });
   } else {
     app.post('/api/account/mailbox/code', auth.requestCode);
     app.post('/api/account/mailbox/verify', auth.verifyExisting);

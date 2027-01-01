@@ -1,16 +1,22 @@
+import { randomBytes } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import { z } from 'zod';
-import { HttpError } from './identity.js';
+import { digest, HttpError, type GoogleAccount } from './identity.js';
 
 const paths = {
   GET: ['get-session', 'token'],
-  POST: ['sign-in/email', 'sign-in/social', 'sign-up/email', 'sign-out', 'email-otp/send-verification-otp',
+  POST: ['google/challenge', 'google/credential', 'sign-in/email', 'sign-in/social', 'sign-up/email', 'sign-out', 'email-otp/send-verification-otp',
     'email-otp/verify-email', 'email-otp/request-password-reset', 'email-otp/reset-password'],
 } as const;
 const cookiePrefix = '__Secure-neon-auth.';
 const verifierParam = 'neon_auth_session_verifier';
 const googleRedirect = z.object({ url: z.url() });
+const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'), { timeoutDuration: 4500 });
+const googleNonceCookie = '__Host-moxio-google-nonce';
+const googleNonceLifetime = 600;
+const googleCredential = z.object({ credential: z.string().max(6144).regex(/^[\w-]+\.[\w-]+\.[\w-]+$/) });
+const googleError = 'Google sign-in could not be verified. Try again.';
 const claims = z.object({
   sub: z.string().min(1).max(128),
   email: z.email().max(254),
@@ -19,12 +25,18 @@ const claims = z.object({
   banned: z.boolean().nullish(),
 });
 
-export function managedAuth(baseUrl?: string, origin?: string, deploymentHost?: string, productionHost?: string) {
+function nonceCookie(value: string, maxAge: number) {
+  return `${googleNonceCookie}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+}
+
+export function managedAuth(baseUrl?: string, origin?: string, deploymentHost?: string, productionHost?: string,
+  googleIdentity?: { clientId: string; origin: string }) {
   if (!baseUrl || !origin) return undefined;
   const callbackOrigins = new Set([origin]);
   for (const host of [deploymentHost, productionHost]) {
     if (host) callbackOrigins.add('https://' + host);
   }
+  if (googleIdentity) callbackOrigins.add(googleIdentity.origin);
   const issuer = new URL(baseUrl).origin;
   const googleInitPath = new URL(baseUrl + '/sign-in/social/init').pathname;
   const keys = createRemoteJWKSet(new URL(baseUrl + '/.well-known/jwks.json'), { timeoutDuration: 4500 });
@@ -56,14 +68,27 @@ export function managedAuth(baseUrl?: string, origin?: string, deploymentHost?: 
     return result;
   }
 
-  async function proxy(request: FastifyRequest, reply: FastifyReply) {
+  async function proxy(request: FastifyRequest, reply: FastifyReply,
+    useNonce: (key: string, lifetime: number) => Promise<void>,
+    finishGoogle: (user: GoogleAccount, request: FastifyRequest, reply: FastifyReply) => Promise<unknown>) {
     const path = (request.params as { '*': string })['*'];
     const allowed: readonly string[] = request.method === 'GET' ? paths.GET : paths.POST;
     if (!allowed.includes(path)) throw new HttpError(404, 'Sign-in route not found.');
     const incomingOrigin = 'https://' + request.hostname;
     const trustedOrigin = callbackOrigins.has(incomingOrigin) ? incomingOrigin : undefined;
-    const google = path === 'sign-in/social';
-    const upstream = new URL(baseUrl + '/' + path);
+    const directGoogle = path === 'google/credential';
+    const redirectGoogle = path === 'sign-in/social';
+    if ((redirectGoogle || directGoogle || path === 'google/challenge') && (!trustedOrigin || request.headers.origin !== trustedOrigin)) {
+      throw new HttpError(403, 'Open Moxio to continue with Google.');
+    }
+    const config = googleIdentity?.origin === trustedOrigin ? googleIdentity : undefined;
+    if (path === 'google/challenge') {
+      if (!config) return reply.send({ clientId: null });
+      const nonce = randomBytes(32).toString('hex');
+      reply.header('Set-Cookie', nonceCookie(nonce, googleNonceLifetime));
+      return reply.send({ clientId: config.clientId, nonce });
+    }
+    const upstream = new URL(baseUrl + '/' + (directGoogle ? 'sign-in/social' : path));
     const verifier = (request.query as Record<string, unknown>)[verifierParam];
     if (verifier !== undefined && path === 'get-session') {
       if (!trustedOrigin || typeof verifier !== 'string' || !/^[\w.~+/=-]{1,2048}$/.test(verifier)) {
@@ -72,7 +97,7 @@ export function managedAuth(baseUrl?: string, origin?: string, deploymentHost?: 
       upstream.searchParams.set(verifierParam, verifier);
     }
     const headers = new Headers({
-      Origin: (google || verifier !== undefined ? trustedOrigin : undefined) ?? origin!,
+      Origin: (directGoogle || redirectGoogle || verifier !== undefined ? trustedOrigin : undefined) ?? origin!,
       Accept: 'application/json',
       'X-Neon-Auth-Middleware': 'true',
     });
@@ -80,10 +105,42 @@ export function managedAuth(baseUrl?: string, origin?: string, deploymentHost?: 
       .filter(part => part.startsWith(cookiePrefix));
     if (cookies.length) headers.set('Cookie', cookies.join('; '));
     let body: string | undefined;
-    if (google) {
-      if (!trustedOrigin || request.headers.origin !== trustedOrigin) {
-        throw new HttpError(403, 'Open Moxio to continue with Google.');
+    if (directGoogle) {
+      if (!config) throw new HttpError(404, 'Google sign-in is unavailable here.');
+      const input = googleCredential.safeParse(request.body);
+      const nonce = /(?:^|;\s*)__Host-moxio-google-nonce=([a-f\d]{64})(?:;|$)/.exec(request.headers.cookie ?? '')?.[1];
+      if (!input.success || !nonce) throw new HttpError(400, googleError);
+      const token = input.data.credential;
+      let user: GoogleAccount;
+      try {
+        const { payload } = await jwtVerify(token, googleKeys, {
+          issuer: ['https://accounts.google.com', 'accounts.google.com'], audience: config.clientId,
+          algorithms: ['RS256'], requiredClaims: ['exp', 'iat', 'sub', 'nonce'], maxTokenAge: '10m',
+        });
+        if (payload.nonce !== nonce || payload.email_verified !== true || !z.email().safeParse(payload.email).success
+          || !z.string().min(1).max(128).safeParse(payload.sub).success) {
+          throw new HttpError(401, googleError);
+        }
+        user = { sub: payload.sub!, email: payload.email as string,
+          authoritativeEmail: String(payload.email).toLowerCase().endsWith('@gmail.com')
+            || (typeof payload.hd === 'string' && payload.hd.length > 0) };
+      } catch (error) {
+        if (error instanceof errors.JWKSTimeout || error instanceof TypeError) {
+          throw new HttpError(503, 'Google sign-in is temporarily unavailable.');
+        }
+        if (error instanceof errors.JOSEError) throw new HttpError(401, googleError);
+        throw error;
       }
+      await useNonce('google:nonce:' + digest(nonce), googleNonceLifetime * 1000);
+      const result = await finishGoogle(user, request, reply);
+      const sessionCookie = reply.getHeader('Set-Cookie');
+      const setCookies = Array.isArray(sessionCookie) ? sessionCookie.map(String) : sessionCookie ? [String(sessionCookie)] : [];
+      const oldNeonCookies = cookies.map(part => part.split('=', 1)[0]!)
+        .filter(name => /^[\w.-]+$/.test(name))
+        .map(name => `${name}=; Path=/api/neon-auth; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
+      reply.header('Set-Cookie', [...setCookies, nonceCookie('', 0), ...oldNeonCookies]);
+      return reply.send(result);
+    } else if (redirectGoogle) {
       const callback = new URL('/?auth=google', trustedOrigin);
       const failure = new URL(callback);
       failure.searchParams.set('failed', '1');
@@ -111,7 +168,7 @@ export function managedAuth(baseUrl?: string, origin?: string, deploymentHost?: 
         method: request.method, headers, body, redirect: 'error', signal: AbortSignal.timeout(8000),
       });
       let data: unknown = await response.json();
-      if (google && response.ok) {
+      if (redirectGoogle && response.ok) {
         const parsed = googleRedirect.parse(data);
         const redirect = new URL(parsed.url);
         const neonInit = redirect.origin === issuer && redirect.pathname === googleInitPath && redirect.searchParams.has('token');
