@@ -36,6 +36,17 @@
       }
       [data-theme="dark"] .startup-loader { background: #111014; }
       .startup-loader img { display: block; width: min(260px, 70vw); height: auto; }
+      .site-legal {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 4px 18px;
+        padding: 12px 16px 24px;
+        color: var(--muted, #555c4e);
+        font-size: .8rem;
+      }
+      .site-legal a { color: inherit; padding: 6px 0; text-decoration: underline; text-underline-offset: 3px; }
+      @media (max-width: 760px) { .site-legal { padding-bottom: calc(90px + env(safe-area-inset-bottom)); } }
     </style>
     <title>Moxio | Memes, Funny Videos &amp; Communities</title>
     <script>
@@ -63,6 +74,10 @@
         </picture>
       </div>
     </div>
+    <footer class="site-legal" aria-label="Moxio policies">
+      <a href="/privacy.html">Privacy Policy</a>
+      <a href="/terms.html">Terms of Service</a>
+    </footer>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
