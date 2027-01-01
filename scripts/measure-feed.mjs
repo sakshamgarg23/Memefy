@@ -116,7 +116,7 @@ try {
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.feedMetrics = {lcp:0,cls:0,longTasks:0,longTaskMs:0,interactions:[],firstMeme:0,firstVideo:0};
     function mediaReady(e) {
-      if(!e.target.closest?.('[data-feed-post]')) return;
+      if(!e.target.closest?.('[data-feed-post] .post-media')) return;
       const r=e.target.getBoundingClientRect();
       if(r.bottom>0 && r.top<innerHeight && !window.feedMetrics.firstMeme) window.feedMetrics.firstMeme=performance.now();
       if(e.type==='loadeddata' && !window.feedMetrics.firstVideo) window.feedMetrics.firstVideo=performance.now();

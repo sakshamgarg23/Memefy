@@ -69,10 +69,7 @@
   <body>
     <div id="root">
       <div class="startup-loader" role="status" aria-label="Loading Moxio">
-        <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="/memeify-cat.webp" />
-          <img src="/memeify-loader.svg" alt="" width="260" height="260" />
-        </picture>
+        <img src="/memeify-cat.webp" alt="" width="260" height="260" fetchpriority="low" decoding="async" />
       </div>
     </div>
     <footer class="site-legal" aria-label="Moxio policies">
