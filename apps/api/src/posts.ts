@@ -15,7 +15,7 @@ export const postFields = z.object({
 export const feedFields = z.object({
   order: z.enum(['top', 'new', 'trending']).default('top'),
   category: postId.optional(),
-  kind: z.enum(['image', 'video']).optional(),
+  kind: z.enum(['image', 'video', 'text']).optional(),
   saved: z.literal('1').optional(),
   joined: z.literal('1').optional(),
   q: z.string().trim().max(120).optional(),

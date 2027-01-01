@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowLeft, ChevronRight, Image, Play, Settings, Trophy } from 'lucide-react';
-import { type Account, postPath, profilePath, request, timeAgo } from './community';
+import { ArrowLeft, ChevronRight, FileText, Image, Play, Settings, Trophy } from 'lucide-react';
+import { type Account, type Post, postPath, profilePath, request, timeAgo } from './community';
 import { AccountSettings } from './Account';
 import { ProfileAvatar } from './ProfileAvatar';
 import { LoadingSkeleton } from './Skeleton';
@@ -15,7 +15,7 @@ interface Profile {
   communityRemovals?: { id: string; title: string }[];
   videoUploads?: { id: string; title: string; status: 'queued' | 'processing' | 'failed' }[];
   stats: { posts: number; moxies: number; comments: number };
-  posts: { id: string; title: string; kind: 'image' | 'video'; preview: string | null; score: number }[];
+  posts: { id: string; title: string; kind: Post['kind']; preview: string | null; score: number }[];
   comments: { id: string; post: string; title: string; body: string; hasGif: boolean; createdAt: number }[];
 }
 
@@ -25,10 +25,11 @@ type ProfileTab = typeof tabs[number];
 function PostPreview({ post }: { post: Profile['posts'][number] }) {
   const [failed, setFailed] = useState(false);
   const video = post.kind === 'video';
+  const Icon = video ? Play : post.kind === 'text' ? FileText : Image;
   return <span className="profile-post-preview" aria-hidden="true">
     {post.preview && !failed
       ? <img src={post.preview} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
-      : video ? <Play size={23} /> : <Image size={23} />}
+      : <Icon size={23} />}
     {video && post.preview && !failed && <span className="profile-post-play"><Play size={13} fill="currentColor" /></span>}
   </span>;
 }

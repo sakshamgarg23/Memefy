@@ -227,7 +227,7 @@ export function Admin() {
       {publishing && stats && (
         <Composer
           asAdmin
-          platform={stats.processesUploads}
+          platform={stats.processesUploads !== undefined}
           communities={stats.communities}
           defaultCommunity={publishing.community}
           onClose={() => setPublishing(null)}

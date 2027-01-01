@@ -52,6 +52,7 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
   const picker = useRef<HTMLInputElement>(null);
   const active = useRef(true);
   const remote = useRef<{ file: File; id: string; type: string } | null>(null);
+  const textPostId = useRef<string>(undefined);
   const isVideo = file && mediaType(file)?.startsWith('video/');
   const community = communities.find(({ id }) => id === selectedCommunity);
 
@@ -101,14 +102,21 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (posting || signInRequired || (!queued && !file)) return;
+    if (posting || signInRequired || (!queued && !file && !platform)) return;
     setError('');
     setPosting(true);
     try {
       let id = queued;
       if (!id) {
-        if (!file) return;
         const form = new FormData(event.currentTarget);
+        if (!file) {
+          const post = await send<Post>('/api/posts/text', 'POST', {
+            id: textPostId.current ??= crypto.randomUUID(), title: form.get('title'),
+            community: form.get('community'), body: form.get('body'), asAdmin: Boolean(asAdmin),
+          });
+          if (active.current) onPublished(post);
+          return;
+        }
         const mode = platform || asAdmin ? await uploadMode() : 'local';
         if (!active.current) return;
         if (mode === 'disabled') throw new Error('Uploads are unavailable on this deployment.');
@@ -118,7 +126,7 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
             const type = mediaType(file);
             if (!type) throw new Error('Use a supported image or video file.');
             const { id, uploadUrl, headers } = await send<{ id: string; uploadUrl: string; headers: Record<string, string> }>(
-              '/api/uploads/r2/start', 'POST', { type, size: file.size, asAdmin: Boolean(asAdmin) });
+              '/api/uploads/r2/start', 'POST', { type, size: file.size, community: form.get('community'), asAdmin: Boolean(asAdmin) });
             if (!active.current) return;
             const uploaded = await fetch(uploadUrl, {
               method: 'PUT', headers, body: file, credentials: 'omit', referrerPolicy: 'no-referrer',
@@ -194,13 +202,16 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
             <button className="button" type="button" onClick={() => picker.current?.click()}>
               <ImagePlus size={17} aria-hidden="true" /> Change media
             </button>
+            {platform && <button className="button" type="button" onClick={() => { setFile(null); remote.current = null; }}>
+              <X size={17} aria-hidden="true" /> Remove media
+            </button>}
           </div>
         </div> : <button className="post-composer-upload" type="button" onClick={() => picker.current?.click()}>
           <ImagePlus size={26} aria-hidden="true" />
-          <strong>Add a photo or video</strong>
+          <strong>{platform ? 'Add a photo or video (optional)' : 'Add a photo or video'}</strong>
           <span>JPG, PNG, GIF, WebP, MP4, or WebM · Up to 25 MB</span>
         </button>}
-        <label>Title<input name="title" maxLength={120} placeholder="What’s the meme?" required /></label>
+        <label>Title<input name="title" maxLength={120} placeholder={file ? 'What’s the meme?' : 'Give your post a title'} required /></label>
         <div>
           <label htmlFor={communityId}>Community</label>
           <span className="post-composer-community" data-selected={Boolean(community)}>
@@ -212,7 +223,7 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
             <ChevronDown size={18} aria-hidden="true" />
           </span>
         </div>
-        <div className="post-composer-options">
+        {file ? <div className="post-composer-options">
           <details>
             <summary><Plus size={17} aria-hidden="true" /> Add caption</summary>
             <textarea aria-label="Caption" name="body" maxLength={600} rows={2} />
@@ -221,15 +232,15 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
             <summary><Plus size={17} aria-hidden="true" /> Add {isVideo ? 'video' : 'image'} description</summary>
             <input aria-label="Media description" name="alt" maxLength={180} placeholder="Describe what’s in the image or clip" />
           </details>
-        </div>
+        </div> : platform && <label>Post text (optional)<textarea name="body" maxLength={600} rows={3} /></label>}
       </fieldset>
       {queued && <p role="status">Your upload was received. It will appear in the community when processing finishes.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="post-composer-footer">
         {signInRequired
           ? <button type="button" className="button button-accent" onClick={() => onAuthRequired?.()}>Sign in to publish</button>
-          : <button type="submit" className="button button-accent" disabled={posting || (!file && !queued)}>
-            {queued ? (posting ? 'Processing…' : 'Check status') : (posting ? 'Uploading…' : 'Publish post')}
+          : <button type="submit" className="button button-accent" disabled={posting || (!file && !queued && !platform)}>
+            {queued ? (posting ? 'Processing…' : 'Check status') : (posting ? (file ? 'Uploading…' : 'Publishing…') : 'Publish post')}
           </button>}
       </div>
     </form>

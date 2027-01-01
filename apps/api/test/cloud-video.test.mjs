@@ -30,7 +30,8 @@ test('cloud video uploads publish both renditions, retry partial writes, and bac
     statementTimeoutMs: 6000, onBackgroundError: assert.fail });
   const app = buildApi({ database });
   const owner = randomUUID();
-  const post = randomUUID();
+  let post;
+  let imagePost;
   const old = randomUUID();
   const hidden = randomUUID();
   const broken = randomUUID();
@@ -106,6 +107,15 @@ test('cloud video uploads publish both renditions, retry partial writes, and bac
       r2: { accountId: '0'.repeat(32), bucket: 'test-videos', accessKeyId: '1'.repeat(32), secretAccessKey: '2'.repeat(64) },
       backgroundVideo: { ffmpeg, cronSecret: 'a-test-secret', defer: promise => deferred.push(promise) },
     }));
+    const begin = (type, size, cookie = member) => call('POST', '/api/uploads/r2/start', {
+      type, size, community: 'animals',
+    }, cookie);
+    assert.equal((await begin('video/mp4', original.length, '')).statusCode, 401);
+    assert.equal((await begin('video/mp4', 26 * 1024 * 1024)).statusCode, 413);
+    const started = body(await begin('video/mp4', original.length), 200);
+    post = started.id;
+    assert.ok(new URL(started.uploadUrl).pathname.endsWith(`/pending/${owner}/${post}.mp4`));
+    assert.equal(started.headers['If-None-Match'], '*');
     const finish = id => call('POST', `/api/uploads/r2/${id}/finish`, {
       type: 'video/mp4', title: 'Test clip', community: 'animals', body: '', alt: '',
     }, member);
@@ -133,6 +143,24 @@ test('cloud video uploads publish both renditions, retry partial writes, and bac
     assert.equal(removed.length, 2);
     assert.ok(stored.has(`memes/${post}.mp4`));
     assert.equal(body(await call('GET', `/api/profiles/${owner}`), 200).posts.find(row => row.id === post).preview, published.poster);
+
+    const jpegInput = await readFile(new URL('../../../site/public/memes/the-box-is-fine.jpg', import.meta.url));
+    imagePost = body(await begin('image/jpeg', jpegInput.length), 200).id;
+    stored.set(`pending/${owner}/${imagePost}.jpg`, { bytes: jpegInput, type: 'image/jpeg' });
+    const image = body(await call('POST', `/api/uploads/r2/${imagePost}/finish`, {
+      type: 'image/jpeg', title: 'Test photo', community: 'animals', body: '', alt: 'An image',
+    }, member), 201);
+    assert.deepEqual([image.kind, image.media], ['image', prefix + imagePost + '.jpg']);
+    assert.equal((await call('GET', image.media)).statusCode, 302);
+    const mismatch = body(await begin('image/jpeg', original.length), 200).id;
+    stored.set(`pending/${owner}/${mismatch}.jpg`, { bytes: original, type: 'image/jpeg' });
+    assert.equal((await call('POST', `/api/uploads/r2/${mismatch}/finish`, {
+      type: 'image/jpeg', title: 'Wrong file format', community: 'animals', body: '', alt: '',
+    }, member)).statusCode, 415);
+    assert.equal((await call('GET', prefix + mismatch + '.jpg')).statusCode, 404);
+    const throttled = await begin('image/jpeg', jpegInput.length);
+    assert.equal(throttled.statusCode, 429);
+    assert.ok(Number(throttled.headers['retry-after']) > 0);
 
     for (const id of [old, hidden]) {
       stored.set(`memes/${id}.mp4`, upload);
@@ -166,7 +194,7 @@ test('cloud video uploads publish both renditions, retry partial writes, and bac
     await settle();
     S3Client.prototype.send = send;
     if (admin) await database.pool.query('delete from sessions where digest=$1', [hash(admin.split('=')[1])]);
-    await database.pool.query('delete from posts where id=any($1)', [[post, old, hidden, broken]]);
+    await database.pool.query('delete from posts where id=any($1)', [[post, imagePost, old, hidden, broken]]);
     await database.pool.query('delete from accounts where id=$1', [owner]);
     await app.close();
     await rm(directory, { recursive: true, force: true });

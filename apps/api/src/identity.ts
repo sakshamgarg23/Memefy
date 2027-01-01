@@ -98,9 +98,9 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
 
   async function requireVerified(request: FastifyRequest, verificationMessage = 'Verify your email on your profile to give Moxies and saves.') {
     const account = await session(request);
-    if (!account?.id) throw new HttpError(401, 'Sign in to participate.');
+    if (!account?.id || !account.handle) throw new HttpError(401, 'Sign in to participate.');
     if (!account.verified) throw new HttpError(403, verificationMessage);
-    return { id: account.id };
+    return { id: account.id, handle: account.handle };
   }
 
   async function requestCode(request: FastifyRequest, reply: FastifyReply) {
@@ -160,6 +160,31 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
       reply.header('Retry-After', Math.ceil((Number(rows[0]!.expires_at) - now) / 1000));
       throw new HttpError(429, 'Too many requests. Try again shortly.');
     }
+  }
+
+  async function pace(reply: FastifyReply, key: string, intervalMs: number, burst: number) {
+    // The virtual clock advances one interval per accepted request. PostgreSQL serializes
+    // updates for each key so concurrent requests share the same burst across instances.
+    const now = Date.now();
+    const slack = (burst - 1) * intervalMs;
+    const bucket = 'pace:' + key;
+    const accepted = await pool.query(`
+      insert into request_limits(key,expires_at,count) values($1,$2::bigint+$3,1)
+      on conflict(key) do update set expires_at=greatest(request_limits.expires_at,$2) + $3
+      where request_limits.expires_at <= $2::bigint + $4 returning expires_at`, [bucket, now, intervalMs, slack]);
+    if (accepted.rowCount) return;
+    const { rows: [current] } = await pool.query<{ expires_at: string }>(
+      'select expires_at from request_limits where key=$1', [bucket]);
+    const retry = Math.max(1, Math.ceil((Number(current?.expires_at ?? now) - Date.now() - slack) / 1000));
+    reply.header('Retry-After', retry);
+    throw new HttpError(429, 'Too many requests. Try again shortly.');
+  }
+
+  async function pruneLimits() {
+    await pool.query(`
+      delete from request_limits where expires_at <= $1 and key in (
+        select key from request_limits where expires_at <= $1 order by expires_at limit 5000
+      )`, [Date.now()]);
   }
 
   async function logout(request: FastifyRequest, reply: FastifyReply, admin = false) {
@@ -235,7 +260,7 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
     const { password } = parse(z.object({ password: passwordField }), request.body);
     await limit(reply, `auth:ip:${digest(request.ip)}`, 30, 600_000);
     await pool.query('delete from sessions where expires_at <= $1', [Date.now()]);
-    await pool.query('delete from request_limits where expires_at <= $1', [Date.now()]);
+    await pruneLimits();
     if (register) {
       if (await session(request)) throw new HttpError(409, 'You are already signed in.');
       await limit(reply, `register:ip:${digest(request.ip)}`, 10, 3_600_000);
@@ -335,5 +360,6 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
     return { signedIn: true };
   }
 
-  return { visitor, session, syncManaged, requireAccount, requireVerified, requestCode, verifyExisting, requireAdmin, authenticate, logout, adminLogin, limit, availability, rename };
+  return { visitor, session, syncManaged, requireAccount, requireVerified, requestCode, verifyExisting, requireAdmin, authenticate,
+    logout, adminLogin, limit, pace, pruneLimits, availability, rename };
 }

@@ -68,6 +68,7 @@ export function PostMedia({ post, detail = false, onOpen }: {
 }) {
   const [failed, setFailed] = useState(false);
 
+  if (post.kind === 'text') return null;
   if (failed) {
     return (
       <div className="media-unavailable">
@@ -411,10 +412,10 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
           }}>
           <summary ref={optionsButton} aria-label="Post options"><Ellipsis size={22} aria-hidden="true" /></summary>
           <div className="post-options-list">
-            <a href={post.media.startsWith('/api/media/r2/') ? post.media + '?download=1' : post.media} download
+            {post.kind !== 'text' && <a href={post.media.startsWith('/api/media/r2/') ? post.media + '?download=1' : post.media} download
               onClick={() => { closeOptions(); optionsButton.current?.focus(); }}>
               <Download size={17} aria-hidden="true" /> Download meme
-            </a>
+            </a>}
             {platform && <button type="button" onClick={() => { closeOptions(); setReportOpen(true); }}>
               <Flag size={17} aria-hidden="true" /> Report post
             </button>}

@@ -178,6 +178,7 @@ test('community creators own their communities, with private membership, scoped 
   await expect(write('PUT', group() + '/restrictions', { handle: member.handle, restricted: true, reason: 'Repeated spam' }, mod.cookie), 200);
   assert.equal((await expect(read(group(), member.cookie), 200)).restricted, true);
   await expect(write('POST', '/api/posts/' + post + '/comments', { body: 'Restricted reply' }, member.cookie), 403);
+  await expect(write('POST', '/api/uploads/r2/start', { community: first, type: 'video/mp4', size: 100 }, member.cookie), 403);
   await expect(write('POST', '/api/uploads/r2/' + video + '/finish', postFields, member.cookie), 403);
   await expect(write('POST', '/api/posts/' + otherPost + '/comments', { body: 'Still active here' }, member.cookie), 200);
   await expect(write('PUT', group() + '/restrictions', { handle: member.handle, restricted: false }, mod.cookie), 200);
@@ -230,4 +231,57 @@ test('community creators own their communities, with private membership, scoped 
   assert.deepEqual((await expect(read('/api/posts?joined=1', member.cookie), 200)).posts, []);
   await expect(write('PUT', group() + '/moderators', { handle: mod.handle, enabled: false }, owner.cookie), 200);
   await expect(write('PUT', modPost(), { action: 'pin' }, mod.cookie), 403);
+});
+
+test('text publishing works without storage and shares one burst limit across API instances', async t => {
+  const options = { connectionString: process.env.DATABASE_URL, max: 5, statementTimeoutMs: 5000, onBackgroundError: assert.fail };
+  const database = openPlatformDatabase(options);
+  const secondDatabase = openPlatformDatabase(options);
+  const servers = [database, secondDatabase].map(db => buildApi({ database: db }));
+  const owner = randomUUID();
+  const unverified = randomUUID();
+  const session = randomUUID().replaceAll('-', '').repeat(2);
+  const pending = randomUUID().replaceAll('-', '').repeat(2);
+  const ip = '192.0.2.38';
+  const visitorKeys = [owner, unverified].map(id => 'pace:publish:text:' + id);
+  const digest = value => createHash('sha256').update(value).digest('hex');
+  t.after(async () => {
+    try {
+      await database.pool.query('delete from posts where author_account=$1', [owner]);
+      await database.pool.query('delete from accounts where id=any($1)', [[owner, unverified]]);
+      await database.pool.query('delete from request_limits where key=any($1)',
+        [[...visitorKeys, 'pace:publish:text:ip:' + digest(ip)]]);
+    } finally { await Promise.all(servers.map(app => app.close())); }
+  });
+  for (const [index, app] of servers.entries()) {
+    const db = [database, secondDatabase][index];
+    await app.register(async scope => communityRoutes(scope, {
+      pool: db.pool, dataDir: tmpdir(), secure: false, processMedia: false, uploadsAvailable: false, listCategories: db.listCategories,
+    }));
+  }
+  await database.pool.query('insert into accounts(id,handle,mailbox_key) values ($1,$2,$3),($4,$5,null)',
+    [owner, 'writer' + owner.slice(0, 8), owner, unverified, 'guest' + unverified.slice(0, 8)]);
+  await database.pool.query('insert into sessions(digest,account,expires_at) values ($1,$2,$3),($4,$5,$3)',
+    [digest(session), owner, Date.now() + 60_000, digest(pending), unverified]);
+
+  const post = (app, payload, token, headers = {}) => app.inject({
+    method: 'POST', url: '/api/posts/text', payload, remoteAddress: ip,
+    headers: { 'x-memeify-request': '1', ...(token && { cookie: 'memeify_session=' + token }), ...headers },
+  });
+  const draft = id => ({ id, title: 'Text-only post', community: 'animals', body: 'Published without an attachment.' });
+  assert.equal((await post(servers[0], draft(randomUUID()))).statusCode, 401);
+  assert.equal((await post(servers[0], draft(randomUUID()), pending)).statusCode, 403);
+  assert.equal((await post(servers[1], draft(randomUUID()), session, { origin: 'https://foreign.invalid' })).statusCode, 403);
+  assert.equal((await post(servers[1], { ...draft(randomUUID()), title: '  ' }, session)).statusCode, 400);
+
+  const submissions = Array.from({ length: 5 }, () => draft(randomUUID()));
+  const outcomes = await Promise.all(submissions.map((input, index) => post(servers[index % 2], input, session)));
+  assert.deepEqual(outcomes.map(item => item.statusCode).sort(), [201, 201, 201, 429, 429]);
+  for (const item of outcomes.filter(item => item.statusCode === 429)) assert.ok(Number(item.headers['retry-after']) > 0);
+  const result = outcomes.find(item => item.statusCode === 201).json();
+  assert.deepEqual([result.kind, result.media, result.poster, result.body], ['text', '', null, submissions[0].body]);
+  assert.equal((await post(servers[1], draft(result.id), session)).statusCode, 200);
+  assert.equal((await servers[0].inject('/api/posts?kind=text')).json().posts.filter(item => item.authorId === owner).length, 3);
+  const profile = (await servers[1].inject('/api/profiles/' + owner)).json();
+  assert.equal(profile.posts.find(item => item.id === result.id).preview, null);
 });

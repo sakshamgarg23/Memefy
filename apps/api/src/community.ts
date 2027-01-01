@@ -339,30 +339,56 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
       if (!secret || !header || !timingSafeEqual(Buffer.from(digest(header), 'hex'), Buffer.from(digest(`Bearer ${secret}`), 'hex'))) {
         throw new HttpError(401, 'Unauthorized.');
       }
+      backgroundVideo?.defer(auth.pruneLimits().catch(() => app.log.error('Expired request limits could not be pruned')));
       scheduleVideo(videos.drain());
       return reply.code(202).send({ ok: true });
     });
   }
 
+  async function uploadAuthor(request: FastifyRequest, asAdmin: boolean) {
+    if (asAdmin) {
+      await auth.requireAdmin(request);
+      return { id: null, handle: 'Memeify', key: 'operator' };
+    }
+    const account = await auth.requireVerified(request, 'Verify your email to publish a post.');
+    return { id: account.id, handle: account.handle, key: account.id };
+  }
+
+  async function limitMediaUploads(request: FastifyRequest, reply: FastifyReply, authorKey: string) {
+    await auth.pace(reply, 'upload:ip:' + digest(request.ip), 90_000, 10);
+    await auth.pace(reply, 'upload:' + authorKey, 450_000, 3);
+  }
+
+  app.post('/api/posts/text', { bodyLimit: 8_192 }, async (request, reply) => {
+    const { id, title, community, body, asAdmin } = parse(postFields.pick({ title: true, community: true })
+      .extend({ id: uuid, body: postFields.shape.body.default(''), asAdmin: z.boolean().default(false) }), request.body);
+    const author = await uploadAuthor(request, asAdmin);
+    const replay = async () => (await pool.query(
+      "select 1 from posts where id=$1 and author_account is not distinct from $2 and kind='text' and published and hidden_at is null",
+      [id, author.id])).rowCount;
+    if (await replay()) return store.find(id, author.id);
+    await auth.pace(reply, 'publish:text:ip:' + digest(request.ip), 60_000, 12);
+    await auth.pace(reply, 'publish:text:' + author.key, 300_000, 3);
+    const inserted = await writeInCommunity(pool, community, author.id, client => client.query(`
+      insert into posts(id,title,community,author,body,kind,media,alt,tags,created_at,published,author_account)
+      values($1,$2,$3,$4,$5,'text','','','',$6,true,$7) on conflict(id) do nothing returning id`,
+      [id, title, community, author.handle, body, Date.now(), author.id]));
+    if (!inserted.rowCount && !await replay()) throw new HttpError(409, 'This post could not be published.');
+    publicFeed.clear();
+    return reply.code(inserted.rowCount ? 201 : 200).send(await store.find(id, author.id));
+  });
+
   if (r2) {
     const cloudFile = z.object({ type: z.enum(uploadTypes), asAdmin: z.boolean().default(false) });
-    async function uploadAuthor(request: FastifyRequest, asAdmin: boolean) {
-      if (asAdmin) {
-        await auth.requireAdmin(request);
-        return { id: null, handle: 'Memeify', key: 'operator' };
-      }
-      const account = await auth.session(request);
-      if (!account?.id || !account.handle) throw new HttpError(401, 'Sign in to publish a meme.');
-      if (!account.verified) throw new HttpError(403, 'Verify your email to publish a meme.');
-      return { id: account.id, handle: account.handle, key: account.id };
-    }
 
     app.post('/api/uploads/r2/start', async (request, reply) => {
-      const { type, size, asAdmin } = parse(cloudFile.extend({ size: z.number().int().min(13) }), request.body);
+      const { type, size, asAdmin, community } = parse(cloudFile.extend({
+        size: z.number().int().min(13), community: postId.optional(),
+      }), request.body);
       if (size > uploadLimit) throw new HttpError(413, 'Choose a file up to 25 MB.');
       const author = await uploadAuthor(request, asAdmin);
-      await auth.limit(reply, 'upload:r2:ip:' + digest(request.ip), 40, 3600_000);
-      await auth.limit(reply, 'upload:' + author.key, 8, 3600_000);
+      await limitMediaUploads(request, reply, author.key);
+      if (community) await checkCommunityPosting(pool, community, author.id);
       const id = randomUUID();
       return { id, ...await r2.upload(author.key, `${id}.${uploadExtensions[type]}`, type, size) };
     });
@@ -373,7 +399,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
       const author = await uploadAuthor(request, asAdmin);
       const name = `${id}.${uploadExtensions[type]}`;
       const media = '/api/media/r2/' + name;
-      await auth.limit(reply, 'upload:r2:finish:' + author.key, 24, 600_000);
+      await auth.pace(reply, 'upload:finish:' + author.key, 25_000, 6);
       const existing = async () => (await pool.query<{ published: boolean }>(
         `select p.published from posts p left join media_jobs j on j.post=p.id and j.storage='r2' and j.source=$4
           where p.id=$1 and p.author_account is not distinct from $2 and (p.media=$3 or j.post is not null)`,
@@ -428,14 +454,14 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
   }
 
   function upload(admin: boolean) {
-    const authors = new WeakMap<FastifyRequest, { id: string; handle: string }>();
+    const authors = new WeakMap<FastifyRequest, Awaited<ReturnType<typeof uploadAuthor>>>();
     return {
       bodyLimit: uploadLimit + 16_384,
       async preParsing(request: FastifyRequest, reply: FastifyReply, payload: NodeJS.ReadableStream) {
         if (options.uploadsAvailable === false) throw new HttpError(503, 'Uploads are unavailable on this deployment.');
-        if (admin) await auth.requireAdmin(request);
-        const author = admin ? { id: auth.visitor(request, reply), handle: 'Memeify' } : await auth.requireAccount(request);
-        await auth.limit(reply, `upload:${admin ? 'admin' : author.id}`, 8, 3600_000);
+        const author = await uploadAuthor(request, admin);
+        if (uploading >= 3) throw new HttpError(503, 'Uploads are busy. Try again shortly.');
+        await limitMediaUploads(request, reply, author.key);
         if (uploading >= 3) throw new HttpError(503, 'Uploads are busy. Try again shortly.');
         uploading++;
         reply.raw.once('close', () => { uploading--; });
@@ -453,6 +479,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
         const bytes = Buffer.from(await file.arrayBuffer());
         const format = detectMedia(bytes);
         if (!format) throw new HttpError(415, 'Use a supported image or video file.');
+        await checkCommunityPosting(pool, meta.community, author.id);
         const id = randomUUID();
         const name = `${id}.${format.ext}`;
         const path = join(uploads, name);
@@ -464,7 +491,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
           const values = [id, meta.title, meta.community, author.handle, meta.body, format.kind, `/media/${name}`, meta.alt || meta.title, Date.now()];
           const insert = `insert into posts(id,title,community,author,body,kind,media,alt,tags,created_at,published,author_account)
             values($1,$2,$3,$4,$5,$6,$7,$8,'',$9,$10,$11) returning id`;
-          const owner = admin ? null : author.id;
+          const owner = author.id;
           await writeInCommunity(pool, meta.community, owner, async client => {
             if (options.processMedia) {
               await client.query(`with pending as (${insert})

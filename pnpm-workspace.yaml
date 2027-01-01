@@ -2,7 +2,9 @@ packages:
   - apps/*
   - packages/*
 
+overrides:
+  '@esbuild-kit/core-utils@3.3.2>esbuild': '0.25.12'
+
 allowBuilds:
   esbuild: true
   '@swc/core': true
-  'sharp@0.34.5': true

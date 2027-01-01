@@ -15,7 +15,7 @@ export interface Post {
   authorId?: string | null;
   authorAvatarId?: string | null;
   body: string;
-  kind: 'image' | 'video';
+  kind: 'image' | 'video' | 'text';
   media: string;
   poster: string | null;
   alt: string;

@@ -65,7 +65,8 @@ export const posts = pgTable('posts', {
   score: integer('score').notNull().default(0),
   commentCount: integer('comment_count').notNull().default(0),
 }, (t) => [
-  check('posts_kind', sql`${t.kind} in ('image', 'video')`),
+  check('posts_kind', sql`${t.kind} in ('image', 'video') or
+    (${t.kind} = 'text' and ${t.media} = '' and ${t.poster} is null and ${t.alt} = '')`),
   index('posts_latest').on(t.createdAt.desc(), t.id.desc()).where(sql`${t.hiddenAt} is null and ${t.published}`),
   index('posts_community_latest').on(t.community, t.createdAt.desc(), t.id.desc()).where(sql`${t.hiddenAt} is null and ${t.published}`),
   index('posts_top').on(t.score.desc(), t.createdAt.desc(), t.id.desc()).where(sql`${t.hiddenAt} is null and ${t.published}`),
