@@ -38,7 +38,7 @@ const NAV = [
 ] as const;
 const HOME_NAV = NAV.filter(({ id }) => id !== 'trending' && id !== 'videos');
 const SAVE_KEY = 'memeify:saved';
-interface FeedPage { communities: Community[]; posts: Post[]; nextCursor?: string | null; clips?: Post[] }
+interface FeedPage { communities: Community[]; posts: Post[]; nextCursor?: string | null; totalPosts?: number; clips?: Post[] }
 
 function linkedPost() {
   if (isComposerPath()) return null;
@@ -90,6 +90,7 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const navigation = useRef<HTMLDialogElement>(null);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [feedTotal, setFeedTotal] = useState<{ query: string; accountId?: string; count: number } | null>(null);
   const [moreLoading, setMoreLoading] = useState(false);
   const [moreError, setMoreError] = useState('');
   const [remoteClips, setRemoteClips] = useState<Post[]>([]);
@@ -142,6 +143,10 @@ export function App() {
   if (view === 'joined') filters.set('joined', '1');
   if (queryText) filters.set('q', queryText);
   const feedQuery = filters.toString();
+  const totalPosts = feedTotal?.query === feedQuery && feedTotal.accountId === account?.id ? feedTotal.count : undefined;
+  // Saved entries stay in the loaded page until the next fetch, so adjust the snapshot for removals.
+  const shownPosts = totalPosts === undefined ? (loading || loadError ? undefined : visible.length)
+    : view === 'saved' ? Math.max(visible.length, totalPosts - (posts.length - visible.length)) : totalPosts;
   const loadVersion = useRef(0);
   const savedSearch = useRef<string | null>(null);
 
@@ -294,6 +299,7 @@ export function App() {
       .then((data) => {
         if (controller.signal.aborted) return;
         setCommunities(data.communities);
+        setFeedTotal(data.totalPosts === undefined ? null : { query: feedQuery, accountId: account?.id, count: data.totalPosts });
         setPosts(previous => {
           const page = data.posts.map(post => withRecentReactions(post, readRevision));
           if (view !== 'saved') return page;
@@ -830,7 +836,7 @@ export function App() {
               disabled={!visible.length || loading} onClick={surpriseMe}><Shuffle size={16} aria-hidden="true" /> Surprise me</button>}
             {!desktopHome && view === 'trending' && <span className="muted">Past 7 days</span>}
             <div className="feed-info">
-              <span aria-live="polite">{showFeedSkeleton ? '' : loading ? 'Updating…' : `${visible.length} ${visible.length === 1 ? 'post' : 'posts'}`}</span>
+              <span aria-live="polite">{shownPosts !== undefined && `${shownPosts.toLocaleString()} ${shownPosts === 1 ? 'post' : 'posts'}${cursor && totalPosts === undefined ? ' loaded' : ''}`}</span>
               <button type="button" className="icon-button" aria-label="Refresh feed" disabled={loading} onClick={refresh}><RefreshCw size={17} aria-hidden="true" /></button>
             </div>
           </div>

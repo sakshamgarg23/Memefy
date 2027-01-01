@@ -187,7 +187,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
   app.get('/api/posts', async (request) => {
     const account = await auth.session(request);
     const input = parse(feedFields, request.query);
-    if ((input.saved || input.joined) && !account?.id) return { communities: await options.listCategories(), posts: [], nextCursor: null, clips: [] };
+    if ((input.saved || input.joined) && !account?.id) return { communities: await options.listCategories(), posts: [], nextCursor: null, totalPosts: 0, clips: [] };
     if (account || input.q || input.cursor) return loadFeed(input, account?.id ?? null);
     const key = JSON.stringify(input);
     const cached = publicFeed.get(key);

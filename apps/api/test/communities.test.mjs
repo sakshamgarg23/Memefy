@@ -99,9 +99,16 @@ test('community creators own their communities, with private membership, scoped 
   assert.equal((await expect(read(group()), 200)).members, 2);
   assert.equal((await expect(read(group(), member.cookie), 200)).joined, true);
   assert.equal((await expect(read(group(), reporter.cookie), 200)).joined, false);
-  assert.deepEqual((await expect(read('/api/posts?joined=1&order=new', member.cookie), 200)).posts.map(item => item.id),
-    [platformRemoval, post]);
-  assert.deepEqual((await expect(read('/api/posts?joined=1'), 200)).posts, []);
+  const joinedFeed = await expect(read('/api/posts?joined=1&order=new', member.cookie), 200);
+  assert.deepEqual(joinedFeed.posts.map(item => item.id), [platformRemoval, post]);
+  assert.equal(joinedFeed.totalPosts, 2);
+  const guestFeed = await expect(read('/api/posts?joined=1'), 200);
+  assert.deepEqual(guestFeed.posts, []);
+  assert.equal(guestFeed.totalPosts, 0);
+  await db.pool.query('insert into bookmarks(account,post) values ($1,$2),($1,$3)', [member.id, post, otherPost]);
+  assert.equal((await expect(read('/api/posts?saved=1', member.cookie), 200)).totalPosts, 2);
+  assert.equal((await expect(read('/api/posts?saved=1&category=' + first, member.cookie), 200)).totalPosts, 1);
+  assert.equal((await expect(read('/api/posts?saved=1', reporter.cookie), 200)).totalPosts, 0);
   assert.deepEqual((await expect(read('/api/posts?category=' + first + '&order=new'), 200)).posts.map(item => item.id),
     [platformRemoval, post]);
 

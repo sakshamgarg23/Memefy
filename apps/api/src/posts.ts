@@ -36,6 +36,7 @@ interface PostRow {
   score: number;
   createdAt: number;
   trendRank: number;
+  totalPosts?: number;
 }
 const pageSize = 20;
 const cursorFields = z.tuple([z.number().int(), z.number().int().nonnegative(), postId]);
@@ -83,6 +84,8 @@ export function posts(pool: Pool) {
     if (input.saved) clauses.push('b.account is not null');
     if (input.joined) clauses.push('exists (select 1 from community_members m where m.community=p.community and m.account=$1)');
     if (input.q) clauses.push(`${searchVector} @@ plainto_tsquery('simple', ${bind(input.q)})`);
+    const total = cursor ? '' : `, (select count(*)::int from posts p
+      ${input.saved ? 'join bookmarks b on b.post=p.id and b.account=$1' : ''} where ${clauses.join(' and ')}) as "totalPosts"`;
     if (cursor) {
       const [score, time, id] = cursor;
       clauses.push(input.order !== 'new'
@@ -91,14 +94,14 @@ export function posts(pool: Pool) {
     }
     const ordering = input.order !== 'new' ? `${rank} desc nulls last, ` : '';
     const { rows } = await pool.query<PostRow>(
-      `select ${projection},${rank} as "trendRank" from posts p ${joins} where ${clauses.join(' and ')}
+      `select ${projection},${rank} as "trendRank"${total} from posts p ${joins} where ${clauses.join(' and ')}
        order by ${ordering}p.created_at desc nulls last,p.id desc nulls last limit ${pageSize + 1}`, values);
-    const page = rows.slice(0, pageSize);
+    const page = rows.slice(0, pageSize).map(({ totalPosts, ...post }) => post);
     const last = page.at(-1);
     const nextCursor = rows.length > pageSize && last
       ? Buffer.from(JSON.stringify(input.order === 'trending'
         ? [last.trendRank, last.createdAt, last.id, anchor] : [last.score, last.createdAt, last.id])).toString('base64url') : null;
-    return { posts: page, nextCursor };
+    return cursor ? { posts: page, nextCursor } : { posts: page, nextCursor, totalPosts: rows[0]?.totalPosts ?? 0 };
   }
 
   async function clips(viewer: string | null) {

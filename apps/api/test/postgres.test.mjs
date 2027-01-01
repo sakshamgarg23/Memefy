@@ -187,16 +187,20 @@ test('trending ranks recent engagement and paginates without exposing hidden or 
   assert.equal(response.statusCode, 200);
   const first = response.json();
   assert.equal(first.posts.length, 20);
+  assert.equal(first.totalPosts, 27);
+  assert.equal(first.posts[0].totalPosts, undefined);
   assert.equal(first.posts[0].id, discussion);
   assert.equal(JSON.parse(Buffer.from(first.nextCursor, 'base64url').toString()).length, 4);
   const next = await app.inject(`${path}&cursor=${encodeURIComponent(first.nextCursor)}`);
   assert.equal(next.statusCode, 200);
   const second = next.json();
+  assert.equal(second.totalPosts, undefined);
   assert.equal(second.nextCursor, null);
   const ranked = [...first.posts, ...second.posts].map(post => post.id);
   assert.equal(ranked.length, 27);
   assert.equal(new Set(ranked).size, 27);
   assert.ok(ranked.indexOf(prefix + '-25') < ranked.indexOf(old));
+  assert.equal((await app.inject(path + 'missing')).json().totalPosts, 0);
   assert.equal((await app.inject(path + '&cursor=invalid')).statusCode, 400);
 });
 
