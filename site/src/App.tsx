@@ -244,7 +244,7 @@ export function App() {
         if (neon) {
           const callback = new URL(location.href).searchParams.get('auth') === 'google';
           try {
-            const restored = await loadNeonAccount();
+            const restored = data.account ?? await loadNeonAccount(false, true);
             if (controller.signal.aborted) return;
             setAccount(restored);
             if (callback && !restored) {

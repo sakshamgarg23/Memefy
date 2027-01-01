@@ -39,8 +39,8 @@ function fetchToken() {
   }).catch(() => null).finally(() => { pending = undefined; });
 }
 
-export async function loadNeonAccount(provision = false) {
-  if (!provision) {
+export async function loadNeonAccount(provision = false, accountAlreadyChecked = false) {
+  if (!provision && !accountAlreadyChecked) {
     const { account } = await request<{ account: Account | null }>('/api/account');
     if (account) return account;
   }
