@@ -1,14 +1,14 @@
-# Memeify product spec
+# Moxio product spec
 
 ## Product goal
 
-Memeify is a short break people can open when they want a laugh or a lift. The home feed opens directly on memes and mixes photos with short clips. Visitors can browse and share as guests. The leaderboard gives people who submit good memes a reason to keep contributing.
+Moxio is a short break people can open when they want a laugh or a lift. The home feed opens directly on memes and mixes photos with short clips. Visitors can browse and share as guests. The leaderboard gives people who submit good memes a reason to keep contributing.
 
 ## Launch scope
 
 - Launch with a curated feed of image and video memes. Design the feed and media setup for an initial catalog of about 300 posts.
 - Keep posts shareable through direct links. Prioritize a fast first load and smooth mobile video playback.
-- Use Memeify's existing accounts, publishing, Moxies, bookmarks, and public profiles for the first leaderboard. The guest feed can launch before public submissions and the leaderboard are ready.
+- Use Moxio's existing accounts, publishing, Moxies, bookmarks, and public profiles for the first leaderboard. The guest feed can launch before public submissions and the leaderboard are ready.
 - Consider the five-meme break, personalized recommendations, and AI photo search after the core feed is live. Measure whether people return and, in early testing, ask whether the feed helped them feel a little better.
 
 ## Leaderboard

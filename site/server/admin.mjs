@@ -37,7 +37,7 @@ function passwordDigest(password) {
 
 export function createAdmin(db, dataDir) {
   const password = initialPassword(dataDir);
-  if (password.length < 12 || password.length > 256) throw new Error('Set a Memeify admin password between 12 and 256 characters.');
+  if (password.length < 12 || password.length > 256) throw new Error('Set a Moxio admin password between 12 and 256 characters.');
   const digest = passwordDigest(password);
   db.exec(`
     CREATE TABLE IF NOT EXISTS admin_sessions (id TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL) STRICT;

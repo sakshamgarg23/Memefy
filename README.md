@@ -1,4 +1,4 @@
-# Memeify
+# Moxio
 
 See it. Meme it. Share it.
 
@@ -31,7 +31,7 @@ Set these variables on the API service, or in the ignored root `.env` for Docker
 | `BREVO_SMTP_KEY` | A Brevo SMTP key |
 | `MEMEIFY_MAIL_FROM` | An email address configured as a sender in Brevo |
 
-Memeify sends verification codes over `smtp-relay.brevo.com:587` using STARTTLS. With all three settings empty, visitors can browse and existing users can sign in. Signup and account verification require email delivery. [Brevo SMTP and sender setup](https://help.brevo.com/hc/en-us/articles/7924908994450-Send-transactional-emails-using-Brevo-SMTP)
+Moxio sends verification codes over `smtp-relay.brevo.com:587` using STARTTLS. With all three settings empty, visitors can browse and existing users can sign in. Signup and account verification require email delivery. [Brevo SMTP and sender setup](https://help.brevo.com/hc/en-us/articles/7924908994450-Send-transactional-emails-using-Brevo-SMTP)
 
 Trending highlights posts from the past seven days with Moxies or comments. Ranking combines Moxies and comments with an age penalty so newer activity can surface. PostgreSQL returns paginated results and caches anonymous first pages for 10 seconds.
 

@@ -67,7 +67,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     const { headers } = request;
     if (headers['x-memeify-request'] !== '1' || (headers['sec-fetch-site'] && headers['sec-fetch-site'] !== 'same-origin')
       || (headers.origin && headers.origin !== `${secure ? 'https' : 'http'}://${headers.host}`)) {
-      throw new HttpError(403, 'Open Memeify to make this request.');
+      throw new HttpError(403, 'Open Moxio to make this request.');
     }
   }
 
@@ -348,7 +348,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
   async function uploadAuthor(request: FastifyRequest, asAdmin: boolean) {
     if (asAdmin) {
       await auth.requireAdmin(request);
-      return { id: null, handle: 'Memeify', key: 'operator' };
+      return { id: null, handle: 'Moxio', key: 'operator' };
     }
     const account = await auth.requireVerified(request, 'Verify your email to publish a post.');
     return { id: account.id, handle: account.handle, key: account.id };

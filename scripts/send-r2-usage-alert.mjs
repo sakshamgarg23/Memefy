@@ -23,9 +23,9 @@ const transport = nodemailer.createTransport({
 });
 try {
   const result = await transport.sendMail({
-    from: { name: 'Memeify', address: sender },
+    from: { name: 'Moxio', address: sender },
     to: sender,
-    subject: input.test === true ? 'Memeify R2 test alert' : 'Memeify R2 usage alert',
+    subject: input.test === true ? 'Moxio R2 test alert' : 'Moxio R2 usage alert',
     text: input.text,
   });
   if (result.accepted.length !== 1) throw new Error('Brevo did not accept the recipient.');

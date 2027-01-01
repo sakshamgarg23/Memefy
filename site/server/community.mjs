@@ -111,12 +111,14 @@ export function createCommunity(siteRoot, dataDir = join(siteRoot, '..', '.memei
   const seedPost = db.prepare('INSERT OR IGNORE INTO posts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const seededAt = Date.now();
   seeds.forEach((seed, index) => {
-    seedPost.run(seed.id, seed.title, seed.community, 'Memeify', '', seed.kind ?? 'image',
+    seedPost.run(seed.id, seed.title, seed.community, 'Moxio', '', seed.kind ?? 'image',
       seed.media ?? `/memes/${seed.id}.jpg`, seed.poster ?? null, seed.alt, seed.tags, seededAt - index * 60_000);
   });
 
   const fields = `
-    SELECT p.*, COALESCE((SELECT SUM(value) FROM votes WHERE post = p.id), 0) AS score,
+    SELECT p.id, p.title, p.community, CASE WHEN p.author = 'Memeify' THEN 'Moxio' ELSE p.author END AS author,
+    p.body, p.kind, p.media, p.poster, p.alt, p.tags, p.createdAt,
+    COALESCE((SELECT SUM(value) FROM votes WHERE post = p.id), 0) AS score,
     COALESCE((SELECT value FROM votes WHERE post = p.id AND visitor = ?), 0) AS vote,
     (SELECT COUNT(*) FROM comments WHERE post = p.id) AS commentCount FROM posts p
   `;
@@ -150,7 +152,7 @@ export function createCommunity(siteRoot, dataDir = join(siteRoot, '..', '.memei
     const path = join(uploads, filename);
     writeFileSync(path, bytes, { flag: 'wx' });
     try {
-      insertPost.run(id, title, community, 'Memeify', caption, media.kind, `/media/${filename}`,
+      insertPost.run(id, title, community, 'Moxio', caption, media.kind, `/media/${filename}`,
         null, alt, '', Date.now());
     } catch (error) {
       rmSync(path, { force: true });
@@ -203,7 +205,7 @@ export function createCommunity(siteRoot, dataDir = join(siteRoot, '..', '.memei
     }
 
     if (['POST', 'PUT'].includes(method) && request.headers['x-memeify-request'] !== '1') {
-      throw new RequestError(403, 'Open Memeify to make this request.');
+      throw new RequestError(403, 'Open Moxio to make this request.');
     }
     if (pathname === '/api/leaderboard' && method === 'GET') return json(response, 200, { preview: true });
     if (pathname.startsWith('/api/admin/')) return adminRoute(request, response, pathname);
@@ -259,7 +261,7 @@ export function createCommunity(siteRoot, dataDir = join(siteRoot, '..', '.memei
     void route(request, response, pathname).catch((error) => {
       if (response.destroyed) return;
       if (error instanceof RequestError) return json(response, error.status, { error: error.message });
-      console.error('[Memeify]', error);
+      console.error('[Moxio]', error);
       json(response, 500, { error: 'Something went wrong. Try again.' });
     });
   }

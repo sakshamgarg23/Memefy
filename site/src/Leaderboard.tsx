@@ -37,7 +37,7 @@ export function Leaderboard({ account, onAccount, onCreate }: {
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const original = document.title;
-    document.title = 'Leaderboard · Memeify';
+    document.title = 'Leaderboard · Moxio';
     return () => { document.title = original; };
   }, []);
   useEffect(() => {

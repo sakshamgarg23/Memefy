@@ -131,7 +131,7 @@ export function FocusMode({ onLimit, settingsOpen, onCloseSettings }: {
   return <>
     {settingsOpen && <Modal title="Focus Mode" onClose={onCloseSettings} className="focus-modal">
       <div className="focus-content">
-        <p>Give yourself two hours of Memeify a day. When your time is up, videos pause and a reminder asks you to take a break.</p>
+        <p>Give yourself two hours of Moxio a day. When your time is up, videos pause and a reminder asks you to take a break.</p>
         <label className="focus-toggle">
           <span>Daily two-hour reminder</span>
           <input type="checkbox" role="switch" checked={state.enabled} onChange={(event) => {
@@ -142,9 +142,9 @@ export function FocusMode({ onLimit, settingsOpen, onCloseSettings }: {
         </label>
         <div className="focus-progress">
           <span>{Math.floor(state.usedMs / 60_000)} of 120 minutes used today</span>
-          <progress value={state.usedMs} max={DAILY_LIMIT_MS} aria-label="Daily Memeify time used" />
+          <progress value={state.usedMs} max={DAILY_LIMIT_MS} aria-label="Daily Moxio time used" />
         </div>
-        <p className="muted">Counts while Memeify is visible and focused. Progress is saved in this browser and resets at midnight. Turning it off keeps today’s total.</p>
+        <p className="muted">Counts while Moxio is visible and focused. Progress is saved in this browser and resets at midnight. Turning it off keeps today’s total.</p>
         {storageError && <p role="alert" className="form-error">Your browser is blocking saved progress. This timer will only last for this visit.</p>}
         {state.enabled && !soundReady && <p className="muted">Sound is unavailable. The on-screen reminder will still appear.</p>}
         <button className="button" type="button" onClick={async () => { await unlockSound(); alarm(); }}>Test alarm</button>

@@ -11,7 +11,7 @@ import { operatorPassword, serveWeb } from './files.js';
 const config = loadConfig(process.env);
 if (!config.success) {
   const fields = config.error.issues.map((issue) => issue.path.join('.')).join(', ');
-  console.error(`Invalid Memeify API configuration (${fields}).`);
+  console.error(`Invalid Moxio API configuration (${fields}).`);
   process.exit(1);
 }
 

@@ -28,7 +28,7 @@ export function usernameProblem(value: string) {
   if (!/^[a-z][a-z0-9_]{2,27}$/i.test(value)) return 'Use 3–28 letters, numbers, or underscores. Start with a letter.';
   const lower = value.toLowerCase();
   const compact = lower.replace(/_/g, '');
-  if (/^(?:memeify|admin|administrator|moderator|modteam|official|staff|support|system|helpdesk|root|guest|deleted)|(?:official|moderator|memeify)$/.test(compact)) {
+  if (/^(?:moxio|memeify|admin|administrator|moderator|modteam|official|staff|support|system|helpdesk|root|guest|deleted)|(?:official|moderator|memeify|moxio)$/.test(compact)) {
     return 'That username is reserved. Choose another.';
   }
   const folded = compact.replace(/[013457]/g, (digit) => ({ '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't' })[digit]!);

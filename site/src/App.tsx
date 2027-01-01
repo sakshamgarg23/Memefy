@@ -281,7 +281,7 @@ export function App() {
     const path = postPath(openPost.id);
     if (location.pathname !== path) history.replaceState(history.state, '', path + location.hash);
     const previousTitle = document.title;
-    document.title = `${openPost.title} · Memeify`;
+    document.title = `${openPost.title} · Moxio`;
     if (location.hash === '#comments') document.getElementById('comments')?.scrollIntoView();
     return () => { document.title = previousTitle; };
   }, [composing, openPost?.id, openPost?.title]);
@@ -723,9 +723,8 @@ export function App() {
       <div hidden={composing} className={desktopHome ? 'desktop-home' : undefined}>
       {(!mobile || (!profileId && !openId)) && <header className="site-header">
         <div className="header-inner">
-          <button type="button" className="brand" aria-label="Memeify home" onClick={() => changeView('home')}>
-            {desktopHome ? <img src="/memeify-cat.webp" width={46} height={46} alt="" /> : <BrandLogo />}
-            {(mobile || desktopHome) && <span className={desktopHome ? 'home-wordmark' : 'mobile-wordmark'} aria-hidden="true">memeify</span>}
+          <button type="button" className="brand" aria-label="Moxio home" onClick={() => changeView('home')}>
+            <BrandLogo />
           </button>
           <form className={`search-box${searchOpen ? ' search-box-open' : ''}`} role="search" onSubmit={(event) => {
             event.preventDefault();
@@ -762,7 +761,7 @@ export function App() {
           {mobile && (
             <div className="mobile-menu-heading"><h2>Browse</h2><button className="icon-button" type="button" aria-label="Close menu" onClick={closeMenu}><X size={22} aria-hidden="true" /></button></div>
           )}
-          <nav aria-label="Browse Memeify">
+          <nav aria-label="Browse Moxio">
             <div className="nav-group">
               {!mobile && (desktopHome ? HOME_NAV : NAV).map(({ id, title: name, icon: Icon }) => (
                 <button type="button" key={id} aria-current={!profileId && (view === id || (desktopHome && id === 'home')) ? 'page' : undefined}

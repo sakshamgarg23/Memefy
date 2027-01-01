@@ -5,12 +5,7 @@
 
 .desktop-home .site-header { background: var(--paper); }
 .desktop-home .brand { gap: 10px; }
-.home-wordmark {
-  font-size: clamp(30px, 3vw, 42px);
-  font-weight: 850;
-  line-height: 1;
-  letter-spacing: -.065em;
-}
+.desktop-home .brand-wordmark { font-size: clamp(30px, 3vw, 42px); }
 .desktop-home .header-inner {
   width: var(--home-width);
   min-height: 72px;
@@ -203,7 +198,7 @@
   }
   .desktop-home .sidebar { position: static; }
   .desktop-home .brand img { width: 36px; height: 36px; }
-  .home-wordmark { font-size: 29px; }
+  .desktop-home .brand-wordmark { font-size: 29px; }
   .desktop-home .search-box kbd { display: none; }
   .desktop-home .new-post { padding-inline: 10px; }
   .desktop-home-rail { gap: 14px; }

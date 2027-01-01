@@ -105,7 +105,7 @@ export function ProfilePage({ id, refreshToken, account, onAccount, onSignOut, o
   return <main className="profile-page" id="feed">
     <header className="profile-toolbar">
       <div className="profile-heading">
-        <a className="profile-home" href="/" aria-label="Memeify home">
+        <a className="profile-home" href="/" aria-label="Moxio home">
           <img src="/memeify-cat.webp" width={36} height={36} alt="" />
         </a>
         <span>{isOwner ? 'Your profile' : 'Profile'}</span>

@@ -46,7 +46,9 @@ const trendingRank = (reference: string) => `floor((greatest(p.score,0)::float8 
   power(2 + greatest(0, (${reference}::float8-p.created_at)/3600000), 1.3))`;
 const trendingCondition = (reference: string, earliest: string) => `p.trending_excluded_at is null and
   p.created_at between ${earliest} and ${reference} and (p.score > 0 or p.comment_count > 0)`;
-const projection = `p.id,p.title,p.community,coalesce(a.handle,p.author) as author,p.author_account as "authorId",a.avatar_id::text as "authorAvatarId",
+const projection = `p.id,p.title,p.community,
+  coalesce(a.handle,case when p.author_account is null and p.author='Memeify' then 'Moxio' else p.author end) as author,
+  p.author_account as "authorId",a.avatar_id::text as "authorAvatarId",
   p.body,p.kind,p.media,p.poster,p.alt,p.tags,p.score,
   p.created_at::float8 as "createdAt",p.comment_count as "commentCount",coalesce(v.value,0) as vote,
   (b.account is not null) as saved`;

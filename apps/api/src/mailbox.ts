@@ -33,10 +33,10 @@ export function brevoMailer(login?: string, key?: string, from?: string): Mailer
   });
   return async (to, code) => {
     await transport.sendMail({
-      from: { name: 'Memeify', address: from },
+      from: { name: 'Moxio', address: from },
       to: { name: '', address: to },
-      subject: 'Your Memeify verification code',
-      text: `Your Memeify verification code is ${code}. It expires in 10 minutes. Only enter this code in Memeify.`,
+      subject: 'Your Moxio verification code',
+      text: `Your Moxio verification code is ${code}. It expires in 10 minutes. Only enter this code in Moxio.`,
     });
   };
 }

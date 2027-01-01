@@ -92,16 +92,19 @@ a { color: inherit; text-decoration: none; }
 .brand {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   justify-self: start;
   padding: 0;
   border: 0;
   background: transparent;
   border-radius: 9px;
 }
-@media (width > 630px) {
-  :root:not([data-theme="dark"]) .brand-logo {
-    filter: drop-shadow(0 0 0.8px var(--ink)) drop-shadow(0 0 0.65px var(--ink));
-  }
+.brand-wordmark {
+  font-size: 34px;
+  font-weight: 850;
+  letter-spacing: -.065em;
+  line-height: 1;
+  text-transform: lowercase;
 }
 .search-box {
   display: flex;
@@ -449,8 +452,8 @@ a { color: inherit; text-decoration: none; }
   .layout, .header-inner { width: calc(100% - 26px); }
   .header-inner { grid-template-columns: minmax(0, 1fr) auto; min-height: 60px; gap: 8px; padding: 7px 0; }
   .brand { gap: 7px; min-height: 44px; }
-  .brand-logo { width: 40px; height: 40px; }
-  .mobile-wordmark { font-size: 28px; font-weight: 850; letter-spacing: -.065em; line-height: 1; }
+  .brand-mark { width: 40px; height: 40px; }
+  .brand-wordmark { font-size: 28px; }
   .search-box { display: none; grid-column: 1 / -1; }
   .search-box-open { display: flex; }
   .search-box kbd { display: none; }

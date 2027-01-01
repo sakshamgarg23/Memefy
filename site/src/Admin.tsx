@@ -126,7 +126,7 @@ export function Admin() {
     <>
       <header className="site-header">
         <div className="admin-wrap admin-header">
-          <a className="brand admin-brand" href="/" aria-label="Memeify home">
+          <a className="brand admin-brand" href="/" aria-label="Moxio home">
             <BrandLogo />
           </a>
           <div className="admin-header-actions">
@@ -208,7 +208,7 @@ export function Admin() {
               </section>
               <section className="admin-panel" aria-labelledby="publish-title">
                 <h2 id="publish-title">Post to a community</h2>
-                <p>Choose where to publish an image or video as Memeify.</p>
+                <p>Choose where to publish as Moxio.</p>
                 <div className="publish-communities">
                   {stats.communities.map((community) => (
                     <button className="publish-community" type="button" key={community.id} onClick={() => setPublishing({ community: community.id })}>

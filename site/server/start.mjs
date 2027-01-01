@@ -34,4 +34,4 @@ const server = createServer((request, response) => {
 server.once('close', community.close);
 const host = process.env.MEMEIFY_HOST || '127.0.0.1';
 const port = Number(process.env.MEMEIFY_PORT || 4173);
-server.listen(port, host, () => console.log(`Memeify is running at http://${host}:${server.address().port}/`));
+server.listen(port, host, () => console.log(`Moxio is running at http://${host}:${server.address().port}/`));

@@ -76,7 +76,7 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
     const previousTitle = document.title;
     const skipLink = document.querySelector('.skip-link');
     const previousTarget = skipLink?.getAttribute('href');
-    document.title = 'Create a post · Memeify';
+    document.title = 'Create a post · Moxio';
     skipLink?.setAttribute('href', '#create-post');
     heading.current?.focus({ preventScroll: true });
     return () => {
@@ -246,7 +246,7 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
     </form>
   );
 
-  if (asAdmin) return <Modal title="Publish as Memeify" onClose={onClose}>{form}</Modal>;
+  if (asAdmin) return <Modal title="Publish as Moxio" onClose={onClose}>{form}</Modal>;
 
   return <main className="post-composer-page" id="create-post" aria-labelledby={titleId}>
     <header className="post-composer-header">

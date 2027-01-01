@@ -8,7 +8,7 @@ import { continueWithGoogle, emailCode, loadNeonAccount, neonAuth } from './neon
 
 type Step = 'sign-in' | 'sign-up' | 'verify' | 'forgot' | 'reset';
 const titles: Record<Step, string> = {
-  'sign-in': 'Sign in to Memeify',
+  'sign-in': 'Sign in to Moxio',
   'sign-up': 'Step into a world of memes',
   verify: 'Verify your email',
   forgot: 'Forgot your password?',
@@ -69,7 +69,7 @@ export function NeonAccountDialog({ initialError, onAccount, onClose, onOpenFocu
           break;
         }
         case 'sign-up': {
-          const { error } = await auth.signUp.email({ email: address, password, name: 'Memeify member' });
+          const { error } = await auth.signUp.email({ email: address, password, name: 'Moxio member' });
           if (error) throw new Error(error.message ?? 'Could not create your account.');
           change('verify');
           break;

@@ -82,7 +82,7 @@ export function managedAuth(baseUrl?: string, origin?: string, deploymentHost?: 
     let body: string | undefined;
     if (google) {
       if (!trustedOrigin || request.headers.origin !== trustedOrigin) {
-        throw new HttpError(403, 'Open Memeify to continue with Google.');
+        throw new HttpError(403, 'Open Moxio to continue with Google.');
       }
       const callback = new URL('/?auth=google', trustedOrigin);
       const failure = new URL(callback);

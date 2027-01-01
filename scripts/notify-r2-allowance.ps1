@@ -60,7 +60,7 @@ if ($emailAlerts.Count) {
 
 if ($desktopAlerts.Count) {
     $shell = New-Object -ComObject WScript.Shell
-    [void] $shell.Popup(($desktopAlerts.text -join "`n`n"), 30, 'Memeify R2 usage', 48)
+    [void] $shell.Popup(($desktopAlerts.text -join "`n`n"), 30, 'Moxio R2 usage', 48)
     foreach ($message in $desktopAlerts) {
         $recent += [pscustomobject] @{ key = $message.key; at = $now.ToString('o') }
     }

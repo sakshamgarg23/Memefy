@@ -13,7 +13,7 @@ document.addEventListener('keydown', (event) => {
 }, { capture: true });
 
 const isAdmin = /^\/admin\/?$/.test(location.pathname);
-if (isAdmin) document.title = 'Memeify — Admin';
+if (isAdmin) document.title = 'Moxio — Admin';
 createRoot(document.getElementById('root')!).render(<>
   <a className="skip-link" href="#feed">Skip to feed</a>
   {isAdmin ? <Suspense fallback={<p role="status">Loading admin…</p>}><Admin /></Suspense> : <App />}
