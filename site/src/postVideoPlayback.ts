@@ -36,6 +36,7 @@ export function playPostVideoInView(frame: HTMLElement, video: HTMLVideoElement)
   let userPaused = false;
   let automaticPause = false;
   video.muted = true;
+  video.loop = !reducedMotion.matches;
 
   function pause() {
     if (video.paused) return;
@@ -92,7 +93,10 @@ export function playPostVideoInView(frame: HTMLElement, video: HTMLVideoElement)
   observer.observe(frame);
   document.addEventListener('visibilitychange', syncPlayback, { signal });
   document.addEventListener('fullscreenchange', syncPlayback, { signal });
-  reducedMotion.addEventListener('change', syncPlayback, { signal });
+  reducedMotion.addEventListener('change', () => {
+    video.loop = !reducedMotion.matches;
+    syncPlayback();
+  }, { signal });
 
   return () => {
     preloadObserver?.disconnect();

@@ -96,10 +96,10 @@ export function identity(pool: Pool, secure: boolean, adminPassword?: string, ma
     return { id: account.id, handle: account.handle };
   }
 
-  async function requireVerified(request: FastifyRequest) {
+  async function requireVerified(request: FastifyRequest, verificationMessage = 'Verify your email on your profile to give Moxies and saves.') {
     const account = await session(request);
     if (!account?.id) throw new HttpError(401, 'Sign in to participate.');
-    if (!account.verified) throw new HttpError(403, 'Verify your email on your profile to give Moxies and saves.');
+    if (!account.verified) throw new HttpError(403, verificationMessage);
     return { id: account.id };
   }
 

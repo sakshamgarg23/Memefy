@@ -10,7 +10,7 @@ import { clearNeonAccount, loadNeonAccount, neonAuth } from './neon-auth';
 import { BrandLogo } from './BrandLogo';
 import { DesktopHomeRail } from './DesktopHomeRail';
 import { Composer } from './Composer';
-import { CommunityAppeal, CommunityHeader, type CommunityOrder } from './Communities';
+import { CommunityAppeal, CommunityHeader, CreateCommunityDialog, type CommunityOrder } from './Communities';
 import { CommunityIcon, PostCard, PostPage, type PostActions } from './Post';
 import { ThemeToggle } from './ThemeToggle';
 import { FocusMode } from './FocusMode';
@@ -69,6 +69,7 @@ export function App() {
   const [view, setView] = useState<View>(linkedFeed);
   const [communityOrder, setCommunityOrder] = useState<CommunityOrder>(linkedCommunityOrder);
   const [membership, setMembership] = useState<{ accountId: string; ids: string[] } | null>(null);
+  const [creatingCommunity, setCreatingCommunity] = useState(false);
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(linkedPost);
   const [profileId, setProfileId] = useState(linkedProfile);
@@ -411,13 +412,29 @@ export function App() {
   async function changeMembership(id: string, membership: boolean) {
     async function update(actor: Account) {
       const result = await send<{ joined: boolean }>('/api/communities/' + id + '/membership', 'PUT', { joined: membership });
-      membershipRevision.current++;
-      setMembership(current => {
-        const ids = current?.accountId === actor.id ? current.ids : [];
-        return { accountId: actor.id, ids: result.joined ? [...new Set([...ids, id])] : ids.filter(item => item !== id) };
-      });
+      updateJoinedMembership(actor.id, id, result.joined);
     }
     if (canParticipate(actor => { void update(actor).catch(error => setFeedback(error.message)); }) && account) await update(account);
+  }
+
+  function updateJoinedMembership(accountId: string, id: string, added: boolean) {
+    membershipRevision.current++;
+    setMembership(current => {
+      const ids = current?.accountId === accountId ? current.ids : [];
+      return { accountId, ids: added ? [...new Set([...ids, id])] : ids.filter(item => item !== id) };
+    });
+  }
+
+  function openCommunityCreator() {
+    closeMenu();
+    function open(actor: Account) {
+      if (actor.verified) setCreatingCommunity(true);
+      else {
+        showProfile(actor, true);
+        setFeedback('Verify your email to create a community.');
+      }
+    }
+    if (canParticipate(open) && account) open(account);
   }
 
   function refresh() {
@@ -750,9 +767,12 @@ export function App() {
                 <Video size={19} aria-hidden="true" /> Videos
               </button>}
             </div>
-            {communities.length > 0 && (
+            {(platform || communities.length > 0) && (
               <div className="nav-group community-nav">
                 <h2>Communities</h2>
+                {platform && <button type="button" onClick={openCommunityCreator}>
+                  <Plus size={19} aria-hidden="true" /> Create community
+                </button>}
                 {communities.map((community) => (
                   <button type="button" key={community.id} aria-current={!profileId && activeCommunity?.id === community.id ? 'page' : undefined} onClick={() => changeCommunity(community.id)}>
                     <CommunityIcon id={community.id} name={community.name} /> {community.name}
@@ -891,13 +911,19 @@ export function App() {
       {composing && <Composer communities={communities} platform={platform} signInRequired={!account}
         defaultCommunity={new URLSearchParams(location.search).get('community') ?? undefined}
         onAuthRequired={(expired) => { canParticipate(undefined, expired); }} onPublished={addPost} onClose={closeComposer} />}
+      {creatingCommunity && account && <CreateCommunityDialog onClose={() => setCreatingCommunity(false)} onCreated={community => {
+        setCreatingCommunity(false);
+        setCommunities(current => [...current.filter(item => item.id !== community.id), community]);
+        updateJoinedMembership(account.id, community.id, true);
+        changeCommunity(community.id);
+      }} />}
       {signingIn && (usesNeon
         ? <NeonAccountDialog initialError={signInError} onAccount={completeSignIn} onClose={dismissSignIn}
           onOpenFocus={guestProfileEntry ? openFocusSettings : undefined} />
         : <AccountDialog available={authenticationAvailable} onAccount={completeSignIn} onClose={dismissSignIn}
           onOpenFocus={guestProfileEntry ? openFocusSettings : undefined} />)}
       <FocusMode settingsOpen={focusSettingsOpen} onCloseSettings={() => setFocusSettingsOpen(false)}
-        onLimit={() => { closeMenu(); if (composing) closeComposer(); dismissSignIn(); }} />
+        onLimit={() => { closeMenu(); if (composing) closeComposer(); setCreatingCommunity(false); dismissSignIn(); }} />
     </>
   );
 }

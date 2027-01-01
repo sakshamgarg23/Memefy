@@ -10,6 +10,8 @@ const commentAction = z.object({ action: z.enum(['hide', 'restore', 'dismiss']) 
 const reason = z.string().trim().min(3).max(300);
 const handle = z.string().trim().min(1).max(28);
 const rules = z.string().trim().max(2000);
+const communityInfo = z.object({ name: z.string().trim().min(1).max(80), description: z.string().trim().min(1).max(400) });
+const moderatorAccess = z.object({ handle, enabled: z.boolean() });
 const moderation = z.discriminatedUnion('action', [
   z.object({ action: z.literal('hide'), reason }),
   z.object({ action: z.enum(['pin', 'unpin', 'restore', 'dismiss']) }),
@@ -32,9 +34,10 @@ async function transaction<T>(pool: Pool, work: (client: Client) => Promise<T>) 
 }
 
 async function lockCommunity(client: Client, id: string, exclusive: boolean) {
-  const result = await client.query(exclusive ? 'select id from categories where id=$1 for update'
-    : 'select id from categories where id=$1 for share', [id]);
-  if (!result.rowCount) throw new HttpError(404, 'Community not found.');
+  const { rows: [community] } = await client.query<{ owner_account: string | null }>(
+    'select owner_account from categories where id=$1 ' + (exclusive ? 'for update' : 'for share'), [id]);
+  if (!community) throw new HttpError(404, 'Community not found.');
+  return community.owner_account;
 }
 
 export async function checkCommunityPosting(client: Pick<Pool, 'query'>, community: string, account: string | null) {
@@ -62,10 +65,27 @@ export function registerCommunities(app: FastifyInstance, pool: Pool, auth: Acto
 
   function asModerator<T>(community: string, actor: string, work: (client: Client) => Promise<T>, write = true) {
     return transaction(pool, async client => {
-      await lockCommunity(client, community, write);
-      await checkModerator(client, community, actor);
+      const owner = await lockCommunity(client, community, write);
+      if (owner !== actor) await checkModerator(client, community, actor);
       return work(client);
     });
+  }
+
+  async function requireOwner(client: Client, community: string, actor: string, write: boolean) {
+    if (await lockCommunity(client, community, write) !== actor) {
+      throw new HttpError(403, 'Only the community owner can do that.');
+    }
+  }
+
+  async function setModerator(client: Client, community: string, owner: string | null, input: z.infer<typeof moderatorAccess>) {
+    const { rows: [target] } = await client.query<{ id: string }>(
+      'select id from accounts where lower(handle)=lower($1) and mailbox_key is not null', [input.handle]);
+    if (!target) throw new HttpError(404, 'Verified account not found.');
+    if (target.id === owner) throw new HttpError(409, 'The owner already has moderator access.');
+    if (input.enabled) {
+      await client.query('delete from community_restrictions where community=$1 and account=$2', [community, target.id]);
+      await client.query('insert into community_moderators values ($1,$2) on conflict do nothing', [community, target.id]);
+    } else await client.query('delete from community_moderators where community=$1 and account=$2', [community, target.id]);
   }
 
   async function moderateComment(client: Client, comment: string, action: z.infer<typeof commentAction>['action'], community?: string) {
@@ -139,7 +159,8 @@ export function registerCommunities(app: FastifyInstance, pool: Pool, auth: Acto
       'select c.id,c.name,c.description,c.rules, ' +
       '(select count(*)::int from community_members where community=c.id) as members, ' +
       'exists(select 1 from community_members where community=c.id and account=$2) as joined, ' +
-      'exists(select 1 from community_moderators where community=c.id and account=$2) as moderator, ' +
+      '(c.owner_account=$2) is true as owner, ' +
+      '((c.owner_account=$2) is true or exists(select 1 from community_moderators where community=c.id and account=$2)) as moderator, ' +
       'exists(select 1 from community_restrictions where community=c.id and account=$2) as restricted, ' +
       "case when p.id is not null then jsonb_build_object('id',p.id,'title',p.title) end as pinned " +
       'from categories c left join community_pins pin on pin.community=c.id ' +
@@ -147,6 +168,57 @@ export function registerCommunities(app: FastifyInstance, pool: Pool, auth: Acto
     [community, viewer?.id ?? null]);
     if (!result) throw new HttpError(404, 'Community not found.');
     return result;
+  });
+
+  app.post('/api/communities', async (request, reply) => {
+    const actor = await auth.requireVerified(request, 'Verify your email on your profile to create a community.');
+    const input = parse(communityInfo.extend({ id: slug, rules: rules.default('') }), request.body);
+    await auth.limit(reply, 'community-create:' + actor.id, 5, 3600_000);
+    await transaction(pool, async client => {
+      const inserted = await client.query(
+        'insert into categories(id,name,description,rules,owner_account) values ($1,$2,$3,$4,$5) on conflict(id) do nothing',
+        [input.id, input.name, input.description, input.rules, actor.id]);
+      if (!inserted.rowCount) throw new HttpError(409, 'This community address is already in use.');
+      await client.query('insert into community_members(community,account) values ($1,$2)', [input.id, actor.id]);
+    });
+    invalidate();
+    return reply.code(201).send(input);
+  });
+
+  app.put('/api/communities/:community/settings', async (request, reply) => {
+    const actor = await auth.requireVerified(request);
+    const { community } = parse(communityParams, request.params);
+    const { name, description } = parse(communityInfo, request.body);
+    await auth.limit(reply, 'community-mod:' + actor.id, 60, 60_000);
+    await transaction(pool, async client => {
+      await requireOwner(client, community, actor.id, true);
+      await client.query('update categories set name=$2,description=$3 where id=$1', [community, name, description]);
+    });
+    invalidate();
+    return { ok: true };
+  });
+
+  app.get('/api/communities/:community/moderators', async request => {
+    const actor = await auth.requireVerified(request);
+    const { community } = parse(communityParams, request.params);
+    return transaction(pool, async client => {
+      await requireOwner(client, community, actor.id, false);
+      const { rows } = await client.query<{ handle: string }>(
+        'select a.handle from community_moderators m join accounts a on a.id=m.account where m.community=$1 order by a.handle', [community]);
+      return { moderators: rows.map(row => row.handle) };
+    });
+  });
+
+  app.put('/api/communities/:community/moderators', async (request, reply) => {
+    const actor = await auth.requireVerified(request);
+    const { community } = parse(communityParams, request.params);
+    const input = parse(moderatorAccess, request.body);
+    await auth.limit(reply, 'community-mod:' + actor.id, 60, 60_000);
+    await transaction(pool, async client => {
+      await requireOwner(client, community, actor.id, true);
+      await setModerator(client, community, actor.id, input);
+    });
+    return { ok: true };
   });
 
   app.put('/api/communities/:community/membership', async (request, reply) => {
@@ -257,7 +329,8 @@ export function registerCommunities(app: FastifyInstance, pool: Pool, auth: Acto
     await auth.limit(reply, 'community-mod:' + actor.id, 60, 60_000);
     await asModerator(community, actor.id, async client => {
       const { rows: [target] } = await client.query<{ id: string; moderator: boolean }>(
-        'select a.id,exists(select 1 from community_moderators where community=$2 and account=a.id) as moderator ' +
+        'select a.id,(exists(select 1 from community_moderators where community=$2 and account=a.id) or ' +
+        'exists(select 1 from categories where id=$2 and owner_account=a.id)) as moderator ' +
         'from accounts a where lower(a.handle)=lower($1)', [input.handle, community]);
       if (!target) throw new HttpError(404, 'Account not found.');
       if (input.restricted) {
@@ -325,31 +398,13 @@ export function registerCommunities(app: FastifyInstance, pool: Pool, auth: Acto
     return { communities, appeals, comments };
   });
 
-  app.post('/api/admin/communities', async (request, reply) => {
-    await auth.requireAdmin(request);
-    const input = parse(z.object({ id: slug, name: z.string().trim().min(1).max(80),
-      description: z.string().trim().min(1).max(400), rules }), request.body);
-    const inserted = await pool.query(
-      'insert into categories(id,name,description,rules) values ($1,$2,$3,$4) on conflict do nothing',
-      [input.id, input.name, input.description, input.rules]);
-    if (!inserted.rowCount) throw new HttpError(409, 'This community address is already in use.');
-    invalidate();
-    return reply.code(201).send(input);
-  });
-
   app.put('/api/admin/communities/:community/moderators', async request => {
     await auth.requireAdmin(request);
     const { community } = parse(communityParams, request.params);
-    const input = parse(z.object({ handle, enabled: z.boolean() }), request.body);
+    const input = parse(moderatorAccess, request.body);
     await transaction(pool, async client => {
-      await lockCommunity(client, community, true);
-      const { rows: [target] } = await client.query<{ id: string }>(
-        'select id from accounts where lower(handle)=lower($1) and mailbox_key is not null', [input.handle]);
-      if (!target) throw new HttpError(404, 'Verified account not found.');
-      if (input.enabled) {
-        await client.query('delete from community_restrictions where community=$1 and account=$2', [community, target.id]);
-        await client.query('insert into community_moderators values ($1,$2) on conflict do nothing', [community, target.id]);
-      } else await client.query('delete from community_moderators where community=$1 and account=$2', [community, target.id]);
+      const owner = await lockCommunity(client, community, true);
+      await setModerator(client, community, owner, input);
     });
     return { ok: true };
   });

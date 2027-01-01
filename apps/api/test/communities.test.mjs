@@ -8,7 +8,7 @@ import { openPlatformDatabase } from '@memeify/database';
 import { buildApi } from '../dist/app.js';
 import { communityRoutes } from '../dist/community.js';
 
-test('communities support public discovery, private membership, scoped moderation and site appeals', async t => {
+test('community creators own their communities, with private membership, scoped moderation and site appeals', async t => {
   const db = openPlatformDatabase({ connectionString: process.env.DATABASE_URL, max: 6, statementTimeoutMs: 5000,
     onBackgroundError: assert.fail });
   const app = buildApi({ database: db });
@@ -18,8 +18,8 @@ test('communities support public discovery, private membership, scoped moderatio
   const [first, second] = groups;
   const posts = [randomUUID(), randomUUID(), randomUUID()];
   const [post, otherPost, platformRemoval] = posts;
-  const users = ['mod', 'member', 'reporter'].map(label => ({ id: randomUUID(), handle: label + tag }));
-  const [mod, member, reporter] = users;
+  const users = ['mod', 'member', 'reporter', 'owner', 'unverified'].map(label => ({ id: randomUUID(), handle: label + tag }));
+  const [mod, member, reporter, owner, unverified] = users;
   const sessionTokens = new Set();
   const visitor = randomUUID();
   t.after(async () => {
@@ -49,7 +49,7 @@ test('communities support public discovery, private membership, scoped moderatio
   }
 
   for (const user of users) {
-    await db.pool.query('insert into accounts(id,handle,mailbox_key) values ($1,$2,$3)', [user.id, user.handle, user.id]);
+    await db.pool.query('insert into accounts(id,handle,mailbox_key) values ($1,$2,$3)', [user.id, user.handle, user === unverified ? null : user.id]);
     user.cookie = await cookie(user);
   }
   const admin = await cookie();
@@ -65,13 +65,27 @@ test('communities support public discovery, private membership, scoped moderatio
   function group(id = first) { return '/api/communities/' + id; }
   function modPost(id = post, community = first) { return group(community) + '/posts/' + id + '/moderation'; }
   const create = id => ({ id, name: 'Student memes ' + id, description: 'Memes about placements.', rules: 'Keep posts on topic.' });
-  await expect(write('POST', '/api/admin/communities', create(first), member.cookie), 401);
-  await expect(write('POST', '/api/admin/communities', create(first), admin), 201);
-  await expect(write('POST', '/api/admin/communities', create(first), admin), 409);
-  await expect(write('POST', '/api/admin/communities', create(second), admin), 201);
+  await expect(write('POST', '/api/admin/communities', create(first), admin), 404);
+  await expect(write('POST', '/api/communities', create(first)), 401);
+  await expect(write('POST', '/api/communities', create(first), admin), 401);
+  await expect(write('POST', '/api/communities', create(first), unverified.cookie), 403);
+  await expect(write('POST', '/api/communities', create(first), owner.cookie, { origin: 'https://foreign.invalid' }), 403);
+  const creation = await Promise.all([owner, owner].map(user => write('POST', '/api/communities', create(first), user.cookie)));
+  assert.deepEqual(creation.map(response => response.statusCode).sort(), [201, 409]);
+  await expect(write('POST', '/api/communities', create(second), reporter.cookie), 201);
   await expect(read(group('missing-' + tag)), 404);
   assert.equal((await expect(read(group()), 200)).rules, 'Keep posts on topic.');
   assert.equal((await expect(read(group()), 200)).moderator, false);
+  assert.equal((await expect(read(group()), 200)).owner, false);
+  const owned = await expect(read(group(), owner.cookie), 200);
+  assert.deepEqual([owned.owner, owned.joined, owned.moderator, owned.members], [true, true, true, 1]);
+  assert.deepEqual((await expect(read('/api/account/communities', owner.cookie), 200)).joined, [first]);
+  await expect(read(group() + '/moderation', owner.cookie), 200);
+  const settings = { name: 'Campus placements', description: 'Interview and placement memes.' };
+  await expect(write('PUT', group(second) + '/settings', settings, owner.cookie), 403);
+  await expect(write('PUT', group() + '/settings', settings, member.cookie), 403);
+  await expect(write('PUT', group() + '/settings', settings, owner.cookie), 200);
+  assert.equal((await expect(read(group()), 200)).name, settings.name);
   for (const [index, id] of posts.entries()) {
     await db.pool.query(
       "insert into posts(id,title,community,author,author_account,body,kind,media,alt,tags,created_at) values ($1,$2,$3,$4,$5,'','image','/media/sample.jpg','','',$6)",
@@ -82,7 +96,7 @@ test('communities support public discovery, private membership, scoped moderatio
   await expect(write('PUT', group() + '/membership', { joined: true }, member.cookie, { origin: 'https://foreign.invalid' }), 403);
   await Promise.all([true, true].map(joined => expect(write('PUT', group() + '/membership', { joined }, member.cookie), 200)));
   assert.deepEqual((await expect(read('/api/account/communities', member.cookie), 200)).joined, [first]);
-  assert.equal((await expect(read(group()), 200)).members, 1);
+  assert.equal((await expect(read(group()), 200)).members, 2);
   assert.equal((await expect(read(group(), member.cookie), 200)).joined, true);
   assert.equal((await expect(read(group(), reporter.cookie), 200)).joined, false);
   assert.deepEqual((await expect(read('/api/posts?joined=1&order=new', member.cookie), 200)).posts.map(item => item.id),
@@ -92,7 +106,15 @@ test('communities support public discovery, private membership, scoped moderatio
     [platformRemoval, post]);
 
   await expect(write('PUT', modPost(), { action: 'pin' }, member.cookie), 403);
-  await expect(write('PUT', '/api/admin/communities/' + first + '/moderators', { handle: mod.handle, enabled: true }, admin), 200);
+  await expect(write('PUT', group() + '/moderators', { handle: mod.handle, enabled: true }, member.cookie), 403);
+  await expect(write('PUT', group() + '/moderators', { handle: unverified.handle, enabled: true }, owner.cookie), 404);
+  await expect(write('PUT', group() + '/moderators', { handle: mod.handle, enabled: true }, owner.cookie), 200);
+  assert.deepEqual((await expect(read(group() + '/moderators', owner.cookie), 200)).moderators, [mod.handle]);
+  await expect(read(group() + '/moderators', mod.cookie), 403);
+  await expect(write('PUT', group() + '/settings', settings, mod.cookie), 403);
+  await expect(write('PUT', group() + '/moderators', { handle: member.handle, enabled: true }, mod.cookie), 403);
+  await expect(write('PUT', '/api/admin/communities/' + first + '/moderators', { handle: owner.handle, enabled: false }, admin), 409);
+  await expect(write('PUT', group() + '/restrictions', { handle: owner.handle, restricted: true, reason: 'Repeated spam' }, mod.cookie), 409);
   await expect(read(group(second) + '/moderation', mod.cookie), 403);
   await expect(write('PUT', modPost(otherPost), { action: 'pin' }, mod.cookie), 404);
   await expect(write('PUT', group() + '/rules', { rules: 'No personal details.' }, mod.cookie), 200);
@@ -155,6 +177,6 @@ test('communities support public discovery, private membership, scoped moderatio
   assert.deepEqual([stats.sharedVisitors, stats.returnedVisitors, stats.contributors], [1, 1, 1]);
   await expect(write('PUT', group() + '/membership', { joined: false }, member.cookie), 200);
   assert.deepEqual((await expect(read('/api/posts?joined=1', member.cookie), 200)).posts, []);
-  await expect(write('PUT', '/api/admin/communities/' + first + '/moderators', { handle: mod.handle, enabled: false }, admin), 200);
+  await expect(write('PUT', group() + '/moderators', { handle: mod.handle, enabled: false }, owner.cookie), 200);
   await expect(write('PUT', modPost(), { action: 'pin' }, mod.cookie), 403);
 });

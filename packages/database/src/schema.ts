@@ -6,11 +6,13 @@ export const categories = pgTable('categories', {
   name: varchar('name', { length: 80 }).notNull(),
   description: text('description').notNull().default(''),
   rules: text('rules').notNull().default(''),
+  ownerAccount: uuid('owner_account').references(() => accounts.id, { onDelete: 'set null' }),
   displayOrder: smallint('display_order').notNull().default(0),
 }, (table) => [
   check('categories_id_format', sql`${table.id} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
   check('categories_name_nonempty', sql`length(trim(${table.name})) > 0`),
   check('categories_display_order_nonnegative', sql`${table.displayOrder} >= 0`),
+  index('categories_owner_account').on(table.ownerAccount).where(sql`${table.ownerAccount} is not null`),
 ]);
 
 const time = (name: string) => bigint(name, { mode: 'number' });

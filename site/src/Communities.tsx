@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Pin, ShieldCheck } from 'lucide-react';
 import { type Community, postPath, request, send } from './community';
+import { Modal } from './Modal';
 import './communities.css';
 
 export type CommunityOrder = 'top' | 'new';
@@ -8,9 +9,46 @@ interface CommunityDetails extends Community {
   rules: string;
   members: number;
   joined: boolean;
+  owner: boolean;
   moderator: boolean;
   restricted: boolean;
   pinned: { id: string; title: string } | null;
+}
+
+export function CreateCommunityDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (community: Community) => void }) {
+  const [name, setName] = useState('');
+  const [address, setAddress] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const suggestedAddress = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-/, '').slice(0, 48).replace(/-$/, '');
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const community = await send<Community>('/api/communities', 'POST', Object.fromEntries(new FormData(event.currentTarget)));
+      onCreated(community);
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  return <Modal title="Create a community" className="community-create-dialog" onClose={() => { if (!busy) onClose(); }}>
+    <form className="community-form" onSubmit={event => void create(event)}>
+      <label>Community name<input name="name" value={name} onChange={event => setName(event.target.value)} maxLength={80} required /></label>
+      <label>Community address
+        <span className="community-address"><span aria-hidden="true">/c/</span><input name="id" value={address ?? suggestedAddress}
+          onChange={event => setAddress(event.target.value.toLowerCase())} maxLength={48} pattern="[a-z0-9]+(-[a-z0-9]+)*"
+          title="Use lowercase letters, numbers, and single hyphens between words." required /></span>
+      </label>
+      <label>Description<textarea name="description" rows={2} maxLength={400} required /></label>
+      <label>Rules (optional)<textarea name="rules" rows={3} maxLength={2000} /></label>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <button type="submit" className="button button-accent" disabled={busy}>{busy ? 'Creating…' : 'Create community'}</button>
+    </form>
+  </Modal>;
 }
 
 export function CommunityHeader({ id, accountId, order, joined, onOrder, onMembership, onCreate, onModerated }: {
@@ -52,7 +90,7 @@ export function CommunityHeader({ id, accountId, order, joined, onOrder, onMembe
     {details ? <>
       <div className="community-heading">
         <div><h1>{details.name}</h1><p>{details.description}</p>
-          <span className="muted">{details.members} {details.members === 1 ? 'member' : 'members'}</span></div>
+          <span className="muted">{details.members} {details.members === 1 ? 'member' : 'members'}{details.owner ? ' · You own this community' : ''}</span></div>
         <div className="community-actions">
           <button className={joined ? 'button' : 'button button-accent'} type="button" disabled={busy} aria-pressed={joined}
             onClick={() => void membership()}>{joined ? 'Leave' : 'Join'}</button>
@@ -65,9 +103,9 @@ export function CommunityHeader({ id, accountId, order, joined, onOrder, onMembe
         <Pin size={18} aria-hidden="true" /><span><small>Pinned</small><strong>{details.pinned.title}</strong></span>
       </a>}
       {details.moderator && <button className="button" type="button" aria-expanded={showTools} onClick={() => setShowTools(!showTools)}>
-        <ShieldCheck size={17} aria-hidden="true" /> Moderator tools
+        <ShieldCheck size={17} aria-hidden="true" /> {details.owner ? 'Manage community' : 'Moderator tools'}
       </button>}
-      {details.moderator && showTools && <CommunityModeration key={accountId} endpoint={endpoint} rules={details.rules} onChange={() => {
+      {details.moderator && showTools && <CommunityModeration key={accountId} endpoint={endpoint} details={details} onChange={() => {
         setRevision(value => value + 1);
         onModerated();
       }} />}
@@ -85,7 +123,7 @@ interface ModerationPage {
   restrictions: { handle: string; reason: string }[];
 }
 
-function CommunityModeration({ endpoint, rules, onChange }: { endpoint: string; rules: string; onChange: () => void }) {
+function CommunityModeration({ endpoint, details, onChange }: { endpoint: string; details: CommunityDetails; onChange: () => void }) {
   const [view, setView] = useState<'reported' | 'posts' | 'removed'>('reported');
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<ModerationPage | null>(null);
@@ -120,9 +158,10 @@ function CommunityModeration({ endpoint, rules, onChange }: { endpoint: string; 
   }
 
   return <div className="community-tools">
-    <h2>Moderator tools</h2>
+    <h2>{details.owner ? 'Manage community' : 'Moderator tools'}</h2>
+    {details.owner && <CommunityOwnerSettings endpoint={endpoint} details={details} onChange={onChange} />}
     <form className="community-form" onSubmit={event => submit(event, '/rules')}>
-      <label>Rules<textarea name="rules" defaultValue={rules} rows={3} maxLength={2000} /></label>
+      <label>Rules<textarea name="rules" defaultValue={details.rules} rows={3} maxLength={2000} /></label>
       <button className="button" type="submit" disabled={busy}>Save rules</button>
     </form>
     <h3>Posting restrictions</h3>
@@ -178,6 +217,69 @@ function CommunityModeration({ endpoint, rules, onChange }: { endpoint: string; 
     </div>
     <CommentQueue endpoint={endpoint} />
   </div>;
+}
+
+function CommunityOwnerSettings({ endpoint, details, onChange }: { endpoint: string; details: CommunityDetails; onChange: () => void }) {
+  const [moderators, setModerators] = useState<string[]>();
+  const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const moderatorPath = endpoint + '/moderators';
+
+  useEffect(() => {
+    const controller = new AbortController();
+    request<{ moderators: string[] }>(moderatorPath, { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setModerators(result.moderators); })
+      .catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
+    return () => controller.abort();
+  }, [moderatorPath, revision]);
+
+  async function update(path: string, body: object, message: string) {
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      await send(path, 'PUT', body);
+      setStatus(message);
+      if (path === moderatorPath) setRevision(value => value + 1);
+      else onChange();
+      return true;
+    } catch (failure) { setError((failure as Error).message); return false; }
+    finally { setBusy(false); }
+  }
+
+  async function addModerator(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const handle = new FormData(form).get('handle');
+    if (await update(moderatorPath, { handle, enabled: true }, 'Moderator added.')) form.reset();
+  }
+
+  return <section className="community-owner-settings" aria-label="Owner settings">
+    <h3>Community details</h3>
+    <form className="community-form" onSubmit={event => {
+      event.preventDefault();
+      void update(endpoint + '/settings', Object.fromEntries(new FormData(event.currentTarget)), 'Community details saved.');
+    }}>
+      <label>Community name<input name="name" defaultValue={details.name} maxLength={80} required /></label>
+      <label>Description<textarea name="description" defaultValue={details.description} rows={2} maxLength={400} required /></label>
+      <button className="button" type="submit" disabled={busy}>Save details</button>
+    </form>
+    <h3>Moderators</h3>
+    <form className="community-form" onSubmit={event => void addModerator(event)}>
+      <label>Moderator username<input name="handle" maxLength={28} required /></label>
+      <button className="button" type="submit" disabled={busy}>Add moderator</button>
+    </form>
+    {moderators?.map(handle => <div className="community-action-row" key={handle}>
+      <span>@{handle}</span>
+      <button className="button" type="button" disabled={busy} aria-label={`Remove @${handle} as moderator`}
+        onClick={() => void update(moderatorPath, { handle, enabled: false }, 'Moderator removed.')}>Remove</button>
+    </div>)}
+    {error && <p className="form-error" role="alert">{error} {!moderators && <button className="button" type="button"
+      onClick={() => { setError(''); setRevision(value => value + 1); }}>Retry moderator list</button>}</p>}
+    {status && <p role="status">{status}</p>}
+  </section>;
 }
 
 function CommentQueue({ endpoint }: { endpoint: string }) {

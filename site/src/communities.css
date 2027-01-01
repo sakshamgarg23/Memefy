@@ -26,6 +26,10 @@
   width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--card);
 }
 .community-form button { justify-self: start; }
+.community-create-dialog .community-form { padding: 0; gap: 12px; }
+.community-address { display: flex; align-items: center; gap: 8px; }
+.community-address span { color: var(--muted); }
+.community-owner-settings { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .community-queue-item { min-width: 0; display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .community-queue-item ul { margin: 0; padding-inline-start: 20px; }
 .admin-community-panel { grid-column: 1 / -1; overflow-wrap: anywhere; }

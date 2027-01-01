@@ -45,7 +45,7 @@ export function openPlatformDatabase(options: PoolOptions): PlatformDatabase & {
   return {
     pool,
     async ready() {
-      await db.select({ rules: categories.rules }).from(categories).limit(1);
+      await db.select({ rules: categories.rules, ownerAccount: categories.ownerAccount }).from(categories).limit(1);
       await db.select({ community: communityMembers.community }).from(communityMembers).limit(1);
       await db.select({ published: posts.published }).from(posts).limit(1);
       await db.select({ storage: mediaJobs.storage }).from(mediaJobs).limit(1);

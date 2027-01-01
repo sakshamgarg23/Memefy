@@ -185,7 +185,7 @@ export function Admin() {
             </div>
             <div className="admin-panels">
               {stats.registeredUsers != null && <AdminModeration refreshToken={refresh} refreshedAt={stats.asOf} />}
-              {stats.registeredUsers != null && <AdminCommunities onCreated={() => setRefresh(previous => previous + 1)} />}
+              {stats.registeredUsers != null && <AdminCommunities />}
               {stats.cloudVideoUploads && <section className="admin-panel" aria-labelledby="video-processing">
                 <h2 id="video-processing">Video processing</h2>
                 <button className="button" type="button" disabled={backfill.busy} onClick={prepareOlderVideos}>
