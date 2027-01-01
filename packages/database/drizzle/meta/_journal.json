@@ -127,6 +127,13 @@
       "when": 1798810000000,
       "tag": "0017_home_feed",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798811000000,
+      "tag": "0018_home_feed_runtime_permissions",
+      "breakpoints": true
     }
   ]
 }
