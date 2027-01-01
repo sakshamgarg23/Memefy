@@ -30,6 +30,7 @@ export function Modal({ title, onClose, className = '', focusTitle = false, mark
       ref={dialog}
       className={`modal ${className}`}
       aria-labelledby={titleId}
+      data-clarity-mask="true"
       onCancel={(event) => { event.preventDefault(); onClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >

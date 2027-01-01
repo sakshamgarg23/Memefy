@@ -124,7 +124,7 @@ export function AccountSettings({ account, onAccount, onSignOut }: {
     } finally { setPending(false); }
   }
 
-  return <section className="post profile-settings" aria-labelledby="profile-settings">
+  return <section className="post profile-settings" aria-labelledby="profile-settings" data-clarity-mask="true">
     <h1 id="profile-settings">Account settings</h1>
     {!account.verified && <form className="composer-form" onSubmit={async (event) => {
       event.preventDefault();

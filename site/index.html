@@ -18,11 +18,11 @@
     </script>
     <meta name="page-type" content="product" />
     <meta name="site-kind" content="other" />
-    <meta name="description" content="Post image and video memes, browse communities, and join the discussion." />
-    <meta property="og:title" content="Moxio — The meme community" />
+    <meta name="description" content="Take a meme break on Moxio. Browse funny memes and short videos, join communities, and share your own posts or GIF replies." />
+    <meta property="og:title" content="Moxio | Memes, Funny Videos &amp; Communities" />
     <meta property="og:site_name" content="Moxio" />
-    <meta property="og:description" content="Post image and video memes, browse communities, and join the discussion." />
-    <meta property="og:image" content="./memes/group-chat.jpg" />
+    <meta property="og:description" content="Take a meme break on Moxio. Browse funny memes and short videos, join communities, and share your own posts or GIF replies." />
+    <meta property="og:image" content="https://moxio.lol/memes/group-chat.jpg" />
     <link rel="icon" type="image/webp" href="/memeify-cat.webp" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/memeify-icon-192.png" />
@@ -37,7 +37,22 @@
       [data-theme="dark"] .startup-loader { background: #111014; }
       .startup-loader img { display: block; width: min(260px, 70vw); height: auto; }
     </style>
-    <title>Moxio — The meme community</title>
+    <title>Moxio | Memes, Funny Videos &amp; Communities</title>
+    <script>
+      {
+        const params = new URLSearchParams(location.search);
+        const privatePage = /^\/(admin|create|joined)(\/|$)/.test(location.pathname) || params.has('settings');
+        const authCallback = params.has('auth') || params.has('neon_auth_session_verifier');
+        if (location.origin === 'https://moxio.lol' && !privatePage && !authCallback) {
+          (function (c, l, a, r, i, t, y) {
+            c[a] = c[a] || function () { (c[a].q = c[a].q || []).push(arguments); };
+            t = l.createElement(r); t.async = true; t.src = 'https://www.clarity.ms/tag/' + i;
+            y = l.getElementsByTagName(r)[0]; y.parentNode.insertBefore(t, y);
+          })(window, document, 'clarity', 'script', '1025wk6xoew');
+          window.clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' });
+        }
+      }
+    </script>
   </head>
   <body>
     <div id="root">

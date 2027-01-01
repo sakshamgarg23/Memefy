@@ -248,7 +248,7 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
 
   if (asAdmin) return <Modal title="Publish as Moxio" onClose={onClose}>{form}</Modal>;
 
-  return <main className="post-composer-page" id="create-post" aria-labelledby={titleId}>
+  return <main className="post-composer-page" id="create-post" aria-labelledby={titleId} data-clarity-mask="true">
     <header className="post-composer-header">
       <img src="/memeify-cat.webp" width={39} height={39} alt="" />
       <h1 ref={heading} id={titleId} tabIndex={-1}>Create a post</h1>
