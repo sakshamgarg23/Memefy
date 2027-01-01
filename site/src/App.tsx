@@ -103,6 +103,7 @@ export function App() {
   const resumeFeed = useRef(false);
   const feedScroll = useRef(0);
   const savedFeedKey = useRef('');
+  const feedActor = useRef(account?.id);
   const [feedTotal, setFeedTotal] = useState<{ query: string; accountId?: string; count: number } | null>(null);
   const [moreLoading, setMoreLoading] = useState(false);
   const [moreError, setMoreError] = useState('');
@@ -164,6 +165,22 @@ export function App() {
   const shownPosts = totalPosts === undefined ? (loading || loadError ? undefined : visible.length)
     : view === 'saved' ? Math.max(visible.length, totalPosts - (posts.length - visible.length)) : totalPosts;
   const loadVersion = useRef(0);
+  useLayoutEffect(() => {
+    if (feedActor.current === account?.id) return;
+    feedActor.current = account?.id;
+    loadVersion.current++;
+    pageRequest.current?.controller.abort();
+    pageRequest.current = null;
+    preparedPage.current = null;
+    resumeFeed.current = false;
+    savedFeedKey.current = '';
+    setPosts([]);
+    setLinked(null);
+    setRemoteClips([]);
+    setCursor(null);
+    setHomeRemaining([]);
+    setLoading(true);
+  }, [account?.id]);
   const savedSearch = useRef<string | null>(null);
 
   useEffect(() => {
