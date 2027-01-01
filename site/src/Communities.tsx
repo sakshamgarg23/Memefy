@@ -1,6 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Pin, ShieldCheck } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ImagePlus, Pin, ShieldCheck } from 'lucide-react';
+import { communityStickers } from '../shared/media-catalog.mjs';
 import { type Community, postPath, request, send } from './community';
+import { CommunityIcon } from './CommunityIcon';
 import { Modal } from './Modal';
 import './communities.css';
 
@@ -15,9 +17,73 @@ interface CommunityDetails extends Community {
   pinned: { id: string; title: string } | null;
 }
 
+type AvatarDraft = { avatar: string | null } | { photo: File };
+
+function communityForm(form: HTMLFormElement, draft?: AvatarDraft) {
+  const data = new FormData(form);
+  if (draft && 'photo' in draft) {
+    data.set('photo', draft.photo);
+    return data;
+  }
+  return { ...Object.fromEntries(data), avatar: draft?.avatar };
+}
+
+function AvatarPicker({ community, draft, onChange, disabled }: {
+  community: Pick<Community, 'id' | 'name' | 'avatar'>;
+  draft?: AvatarDraft;
+  onChange: (value: AvatarDraft) => void;
+  disabled: boolean;
+}) {
+  const [preview, setPreview] = useState<string>();
+  const [error, setError] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  const photo = draft && 'photo' in draft ? draft.photo : undefined;
+  const avatar = draft ? ('avatar' in draft ? draft.avatar : null) : community.avatar;
+  useEffect(() => {
+    if (!photo) { setPreview(undefined); return; }
+    const url = URL.createObjectURL(photo);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
+
+  function select(avatar: string | null) {
+    setError('');
+    onChange({ avatar });
+  }
+
+  return <fieldset className="community-avatar-picker" disabled={disabled}>
+    <legend>Community picture</legend>
+    <div className="community-avatar-preview">
+      <CommunityIcon {...community} avatar={avatar} preview={photo && preview} />
+      <div className="community-avatar-controls">
+        <button className="button" type="button" onClick={() => input.current?.click()}><ImagePlus size={17} aria-hidden="true" /> Upload image</button>
+        <button className="text-button" type="button" aria-pressed={!photo && !avatar} onClick={() => select(null)}>Use initial</button>
+        <p className="muted">JPG, PNG or WebP up to 2 MB</p>
+      </div>
+      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose community image" hidden
+        onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (!file) return;
+          if (file.size > 2 * 1024 * 1024) { setError('Choose an image up to 2 MB.'); return; }
+          setError('');
+          onChange({ photo: file });
+        }} />
+    </div>
+    <div className="community-sticker-options" role="group" aria-label="Choose a sticker">
+      {communityStickers.map(({ id, label }) => <button className="community-sticker-option" type="button" key={id}
+        aria-label={label} title={label} aria-pressed={avatar === 'sticker:' + id} onClick={() => select('sticker:' + id)}>
+        <CommunityIcon id={community.id} name={label} avatar={'sticker:' + id} />
+      </button>)}
+    </div>
+    {error && <p className="form-error" role="alert">{error}</p>}
+  </fieldset>;
+}
+
 export function CreateCommunityDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (community: Community) => void }) {
   const [name, setName] = useState('');
   const [address, setAddress] = useState<string>();
+  const [avatarDraft, setAvatarDraft] = useState<AvatarDraft>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const suggestedAddress = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -29,7 +95,7 @@ export function CreateCommunityDialog({ onClose, onCreated }: { onClose: () => v
     setBusy(true);
     setError('');
     try {
-      const community = await send<Community>('/api/communities', 'POST', Object.fromEntries(new FormData(event.currentTarget)));
+      const community = await send<Community>('/api/communities', 'POST', communityForm(event.currentTarget, avatarDraft));
       onCreated(community);
     } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
@@ -45,6 +111,7 @@ export function CreateCommunityDialog({ onClose, onCreated }: { onClose: () => v
       </label>
       <label>Description<textarea name="description" rows={2} maxLength={400} required /></label>
       <label>Rules (optional)<textarea name="rules" rows={3} maxLength={2000} /></label>
+      <AvatarPicker community={{ id: address ?? suggestedAddress, name }} draft={avatarDraft} onChange={setAvatarDraft} disabled={busy} />
       {error && <p className="form-error" role="alert">{error}</p>}
       <button type="submit" className="button button-accent" disabled={busy}>{busy ? 'Creating…' : 'Create community'}</button>
     </form>
@@ -89,8 +156,11 @@ export function CommunityHeader({ id, accountId, order, joined, onOrder, onMembe
       <button className="button" type="button" onClick={() => setRevision(value => value + 1)}>Retry</button>}</p>}
     {details ? <>
       <div className="community-heading">
-        <div><h1>{details.name}</h1><p>{details.description}</p>
-          <span className="muted">{details.members} {details.members === 1 ? 'member' : 'members'}{details.owner ? ' · You own this community' : ''}</span></div>
+        <div className="community-identity">
+          <CommunityIcon {...details} />
+          <div><h1>{details.name}</h1><p>{details.description}</p>
+            <span className="muted">{details.members} {details.members === 1 ? 'member' : 'members'}{details.owner ? ' · You own this community' : ''}</span></div>
+        </div>
         <div className="community-actions">
           <button className={joined ? 'button' : 'button button-accent'} type="button" disabled={busy} aria-pressed={joined}
             onClick={() => void membership()}>{joined ? 'Leave' : 'Join'}</button>
@@ -221,6 +291,7 @@ function CommunityModeration({ endpoint, details, onChange }: { endpoint: string
 
 function CommunityOwnerSettings({ endpoint, details, onChange }: { endpoint: string; details: CommunityDetails; onChange: () => void }) {
   const [moderators, setModerators] = useState<string[]>();
+  const [avatarDraft, setAvatarDraft] = useState<AvatarDraft>();
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -243,7 +314,7 @@ function CommunityOwnerSettings({ endpoint, details, onChange }: { endpoint: str
       await send(path, 'PUT', body);
       setStatus(message);
       if (path === moderatorPath) setRevision(value => value + 1);
-      else onChange();
+      else { setAvatarDraft(undefined); onChange(); }
       return true;
     } catch (failure) { setError((failure as Error).message); return false; }
     finally { setBusy(false); }
@@ -260,10 +331,11 @@ function CommunityOwnerSettings({ endpoint, details, onChange }: { endpoint: str
     <h3>Community details</h3>
     <form className="community-form" onSubmit={event => {
       event.preventDefault();
-      void update(endpoint + '/settings', Object.fromEntries(new FormData(event.currentTarget)), 'Community details saved.');
+      void update(endpoint + '/settings', communityForm(event.currentTarget, avatarDraft), 'Community details saved.');
     }}>
       <label>Community name<input name="name" defaultValue={details.name} maxLength={80} required /></label>
       <label>Description<textarea name="description" defaultValue={details.description} rows={2} maxLength={400} required /></label>
+      <AvatarPicker community={details} draft={avatarDraft} onChange={setAvatarDraft} disabled={busy} />
       <button className="button" type="submit" disabled={busy}>Save details</button>
     </form>
     <h3>Moderators</h3>

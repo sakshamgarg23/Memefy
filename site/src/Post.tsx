@@ -3,16 +3,14 @@ import { ArrowLeft, Bookmark, Download, Ellipsis, Flag, Heart, MessageCircle, Pl
 import { ApiError, type Account, type Comment, type Community, type Post, type Vote, communityPath, postPath, request, send, timeAgo } from './community';
 import { AuthorName } from './Profile';
 import { ProfileAvatar } from './ProfileAvatar';
+import { CommunityIcon } from './CommunityIcon';
 import { GifPicker } from './GifPicker';
+import { findReactionGif } from '../shared/media-catalog.mjs';
 import { LoadingSkeleton } from './Skeleton';
 import { klipyCustomerId, klipyGifs, klipySlugKey, registerKlipyShare, type KlipyGif } from './klipy';
 import type { OptimisticReactions } from './useOptimisticReactions';
 import { playPostVideo, playPostVideoInView, togglePostVideoSound } from './postVideoPlayback';
 import './post-detail.css';
-
-export function CommunityIcon({ id, name }: { id: string; name: string }) {
-  return <span aria-hidden="true" className={`community-icon tone-${id}`}>{name[0]}</span>;
-}
 
 function PostVideo({ post, detail, onError }: { post: Post; detail: boolean; onError: () => void }) {
   const [ratio, setRatio] = useState<number>();
@@ -141,11 +139,13 @@ export function PostCard({ post, community, actions, onOpen, onCommunity, deskto
           <PostAvatar id={post.authorAvatarId} />
           <div className="home-post-byline">
             <strong><AuthorName id={post.authorId} name={post.authorId ? `@${post.author}` : post.author} /></strong>
-            <button className="text-button" type="button" onClick={() => onCommunity(community.id)}>{community.name}</button>
+            <button className="text-button home-post-community" type="button" onClick={() => onCommunity(community.id)}>
+              <CommunityIcon {...community} />{community.name}
+            </button>
             <time dateTime={new Date(post.createdAt).toISOString()}>{timeAgo(post.createdAt)}</time>
           </div>
         </> : <>
-          <CommunityIcon id={community.id} name={community.name} />
+          <CommunityIcon {...community} />
           <div className="post-byline">
             <button type="button" onClick={() => onCommunity(community.id)}>{community.name}</button>
             <span><AuthorName id={post.authorId} name={post.author} /> · {timeAgo(post.createdAt)}</span>
@@ -285,7 +285,6 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
   const [gifPickerOpen, setGifPickerOpen] = useState(false);
   const [selectedGif, setSelectedGif] = useState<{ gif: KlipyGif; query: string } | null>(null);
   const [appKey, setAppKey] = useState<string | null>();
-  const [gifConfigAttempt, setGifConfigAttempt] = useState(0);
   const [customerId, setCustomerId] = useState('');
   const [commentGifs, setCommentGifs] = useState<Map<string, KlipyGif>>(new Map());
   const [gifSlugs, setGifSlugs] = useState('');
@@ -305,7 +304,7 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
         setAppKey(key);
       }).catch(() => { if (!controller.signal.aborted) setAppKey(null); });
     return () => controller.abort();
-  }, [gifConfigAttempt]);
+  }, []);
 
   useEffect(() => {
     if (!appKey || !gifSlugs) return;
@@ -329,7 +328,7 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
       if (controller.signal.aborted || revision !== commentRevision.current) return;
       setComments(result);
       setCommentsReadRevision(readRevision);
-      setGifSlugs([...new Set(result.flatMap((comment) => comment.gifSlug ? [comment.gifSlug] : []))].join(','));
+      setGifSlugs([...new Set(result.flatMap(({ gifSlug }) => gifSlug && !findReactionGif(gifSlug) ? [gifSlug] : []))].join(','));
     }).catch((reason: Error) => { if (!controller.signal.aborted) setLoadingError(reason.message); });
     return () => controller.abort();
   }, [url, reload, accountId, refreshToken]);
@@ -352,7 +351,7 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
       const result = await send<{ comment: Comment; post: Post }>(url, 'POST', {
         body: draft, gifSlug: selectedGif?.gif.slug, parentId: replyTo?.id,
       });
-      if (selectedGif && appKey) {
+      if (selectedGif && appKey && !findReactionGif(selectedGif.gif.slug)) {
         const { gif, query } = selectedGif;
         setCommentGifs((previous) => new Map(previous).set(klipySlugKey(gif.slug), gif));
         registerKlipyShare(appKey, customerId, gif.slug, query);
@@ -448,15 +447,9 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
               onChange={(event) => setDraft(event.target.value)} />
             <button className="button comment-gif-toggle" type="button" aria-expanded={gifPickerOpen}
               aria-label={gifPickerOpen ? 'Close GIF picker' : 'Add GIF'}
-              onClick={() => {
-                if (gifPickerOpen) { setGifPickerOpen(false); return; }
-                if (appKey === null) { setAppKey(undefined); setGifConfigAttempt((attempt) => attempt + 1); }
-                setGifPickerOpen(true);
-              }}>GIF</button>
+              onClick={() => setGifPickerOpen(!gifPickerOpen)}>GIF</button>
           </div>
-          {gifPickerOpen && appKey === undefined && <p className="muted" role="status">Connecting to GIF search…</p>}
-          {gifPickerOpen && appKey === null && <p className="form-error" role="alert">GIF search is unavailable right now.</p>}
-          {appKey && gifPickerOpen && <GifPicker appKey={appKey} customerId={customerId} onSelect={(gif, query) => {
+          {gifPickerOpen && <GifPicker appKey={appKey} customerId={customerId} onSelect={(gif, query) => {
             setSelectedGif({ gif, query });
             setGifPickerOpen(false);
           }} />}
@@ -489,7 +482,8 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
         {comments && comments.length > 0 && (
           <ul className="comment-list">
             {orderComments(comments).map((comment) => {
-              const gif = comment.gifSlug ? commentGifs.get(klipySlugKey(comment.gifSlug)) : undefined;
+              const localGif = findReactionGif(comment.gifSlug);
+              const gif = localGif ?? (comment.gifSlug ? commentGifs.get(klipySlugKey(comment.gifSlug)) : undefined);
               const likePath = `${url}/${comment.id}/like`;
               const confirmed = reactions.confirmedAfter(likePath, commentsReadRevision);
               const baseline = confirmed ? confirmed.value === true : Boolean(comment.liked);
@@ -506,8 +500,11 @@ export function PostPage({ post, community, actions, accountId, onBack, onUpdate
                   {comment.parentAuthor && <p className="comment-parent">In reply to {comment.parentAuthor}</p>}
                   {comment.body && <p>{comment.body}</p>}
                   {gif && <figure className="comment-gif">
-                    <img src={gif.image} alt={gif.title} loading="lazy" />
-                    <figcaption>Powered by KLIPY</figcaption>
+                    <picture>
+                      {localGif && <source media="(prefers-reduced-motion: reduce)" srcSet={gif.preview} />}
+                      <img src={gif.image} alt={gif.title} loading="lazy" />
+                    </picture>
+                    {!localGif && <figcaption>Powered by KLIPY</figcaption>}
                   </figure>}
                   {comment.gifSlug && !gif && <p className="muted">GIF preview unavailable</p>}
                   <div className="comment-reply-action">

@@ -9,6 +9,10 @@
 .community-heading { display: flex; flex-wrap: wrap; gap: 12px 20px; justify-content: space-between; align-items: start; }
 .community-heading h1 { margin: 0; font-size: clamp(25px, 4vw, 38px); line-height: 1.1; overflow-wrap: anywhere; }
 .community-heading p { margin: 6px 0; overflow-wrap: anywhere; }
+.community-identity { display: flex; min-width: 0; align-items: flex-start; gap: 12px; }
+.community-identity .community-icon, .community-avatar-preview .community-icon {
+  width: 56px; height: 56px; border-radius: 13px; font-size: 27px;
+}
 .community-actions, .community-sort, .community-action-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .community-sort { border-top: 1px solid var(--line); padding-top: 12px; }
 .community-sort button[aria-pressed="true"] { background: var(--selected); color: var(--selected-ink); }
@@ -26,6 +30,19 @@
   width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--card);
 }
 .community-form button { justify-self: start; }
+.community-avatar-picker { min-inline-size: 0; margin: 2px 0; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.community-avatar-picker legend { padding-inline: 4px; font-weight: 750; }
+.community-avatar-preview, .community-avatar-controls { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.community-avatar-preview { flex-wrap: nowrap; }
+.community-avatar-controls { flex: 1; }
+.community-avatar-controls p { flex-basis: 100%; margin: 0; font-size: .78rem; }
+.community-sticker-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 6px; margin-top: 10px; }
+.community-form .community-sticker-option {
+  display: grid; justify-self: stretch; place-items: center; min-height: 44px; padding: 2px;
+  background: transparent; border: 1px solid var(--line); border-radius: 9px; cursor: pointer;
+}
+.community-sticker-option .community-icon { width: 100%; max-width: 46px; height: auto; aspect-ratio: 1; }
+.community-form .community-sticker-option[aria-pressed="true"] { background: var(--selected); }
 .community-create-dialog .community-form { padding: 0; gap: 12px; }
 .community-address { display: flex; align-items: center; gap: 8px; }
 .community-address span { color: var(--muted); }

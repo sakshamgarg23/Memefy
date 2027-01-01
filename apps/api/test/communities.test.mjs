@@ -4,7 +4,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { openPlatformDatabase } from '@memeify/database';
+import sharp from 'sharp';
 import { buildApi } from '../dist/app.js';
 import { communityRoutes } from '../dist/community.js';
 
@@ -22,6 +24,13 @@ test('community creators own their communities, with private membership, scoped 
   const [mod, member, reporter, owner, unverified] = users;
   const sessionTokens = new Set();
   const visitor = randomUUID();
+  const avatarObjects = new Map();
+  t.mock.method(S3Client.prototype, 'send', async command => {
+    if (command instanceof PutObjectCommand) avatarObjects.set(command.input.Key, command.input.Body);
+    else if (command instanceof DeleteObjectCommand) avatarObjects.delete(command.input.Key);
+    else assert.fail('Unexpected cloud storage call in community test');
+    return {};
+  });
   t.after(async () => {
     try {
       await db.pool.query('delete from sessions where digest=any($1)', [[...sessionTokens]]);
@@ -72,7 +81,10 @@ test('community creators own their communities, with private membership, scoped 
   await expect(write('POST', '/api/communities', create(first), owner.cookie, { origin: 'https://foreign.invalid' }), 403);
   const creation = await Promise.all([owner, owner].map(user => write('POST', '/api/communities', create(first), user.cookie)));
   assert.deepEqual(creation.map(response => response.statusCode).sort(), [201, 409]);
-  await expect(write('POST', '/api/communities', create(second), reporter.cookie), 201);
+  const sticker = 'sticker:chai';
+  await expect(write('POST', '/api/communities', { ...create(second), avatar: 'sticker:unknown' }, reporter.cookie), 400);
+  await expect(write('POST', '/api/communities', { ...create(second), avatar: sticker }, reporter.cookie), 201);
+  assert.equal((await expect(read(group(second)), 200)).avatar, sticker);
   await expect(read(group('missing-' + tag)), 404);
   assert.equal((await expect(read(group()), 200)).rules, 'Keep posts on topic.');
   assert.equal((await expect(read(group()), 200)).moderator, false);
@@ -119,6 +131,34 @@ test('community creators own their communities, with private membership, scoped 
   assert.deepEqual((await expect(read(group() + '/moderators', owner.cookie), 200)).moderators, [mod.handle]);
   await expect(read(group() + '/moderators', mod.cookie), 403);
   await expect(write('PUT', group() + '/settings', settings, mod.cookie), 403);
+  const png = await sharp({ create: { width: 48, height: 32, channels: 3, background: '#edf88a' } }).png().toBuffer();
+  async function uploadAvatar(session, file = png) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(settings)) form.set(key, value);
+    form.set('photo', new Blob([file], { type: 'image/png' }), 'test.png');
+    const upload = new Response(form);
+    return write('PUT', group() + '/settings', Buffer.from(await upload.arrayBuffer()), session, {
+      'content-type': upload.headers.get('content-type'),
+    });
+  }
+  await expect(uploadAvatar(mod.cookie), 403);
+  await expect(uploadAvatar(owner.cookie, Buffer.from('This file is not an image.')), 415);
+  assert.equal(avatarObjects.size, 0);
+  await expect(uploadAvatar(owner.cookie), 200);
+  const photoId = (await expect(read(group()), 200)).avatar.slice(6);
+  const photoPath = '/api/community-avatars/' + photoId;
+  const photo = await read(photoPath);
+  assert.equal(photo.statusCode, 302, photo.body);
+  const object = new URL(photo.headers.location).pathname;
+  assert.ok(object.endsWith('/memes/' + photoId + '.webp'));
+  const { format, width, height } = await sharp(avatarObjects.get('memes/' + photoId + '.webp')).metadata();
+  assert.deepEqual([format, width, height], ['webp', 192, 192]);
+  await expect(write('PUT', group() + '/settings', settings, owner.cookie), 200);
+  assert.equal((await expect(read(group()), 200)).avatar, 'photo:' + photoId);
+  await expect(write('PUT', group() + '/settings', { ...settings, avatar: sticker }, owner.cookie), 200);
+  assert.equal((await expect(read(group()), 200)).avatar, sticker);
+  await expect(read(photoPath), 404);
+  assert.equal(avatarObjects.size, 0);
   await expect(write('PUT', group() + '/moderators', { handle: member.handle, enabled: true }, mod.cookie), 403);
   await expect(write('PUT', '/api/admin/communities/' + first + '/moderators', { handle: owner.handle, enabled: false }, admin), 409);
   await expect(write('PUT', group() + '/restrictions', { handle: owner.handle, restricted: true, reason: 'Repeated spam' }, mod.cookie), 409);
@@ -143,6 +183,10 @@ test('community creators own their communities, with private membership, scoped 
   await expect(write('PUT', group() + '/restrictions', { handle: member.handle, restricted: false }, mod.cookie), 200);
   const conversation = '/api/posts/' + post + '/comments';
   const { comment } = await expect(write('POST', conversation, { body: 'Welcome back' }, member.cookie), 200);
+  const gif = await expect(write('POST', conversation, { gifSlug: 'memeify-lol', parentId: comment.id }, reporter.cookie), 200);
+  const persisted = (await expect(read(conversation), 200)).find(row => row.id === gif.comment.id);
+  assert.deepEqual([persisted.body, persisted.gifSlug, persisted.parentId], ['', 'memeify-lol', comment.id]);
+  await expect(write('POST', conversation, { gifSlug: 'memeify-nonexistent' }, reporter.cookie), 400);
   const commentMod = group() + '/comments/' + comment.id + '/moderation';
   await expect(write('POST', conversation + '/' + comment.id + '/report', { reason: 'Spam' }, reporter.cookie), 200);
   assert.equal((await expect(read(group() + '/comments/moderation', mod.cookie), 200)).comments[0].id, comment.id);

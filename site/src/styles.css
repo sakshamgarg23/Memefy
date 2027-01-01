@@ -192,7 +192,11 @@ a { color: inherit; text-decoration: none; }
   color: #27311e;
   border: 1px solid rgb(29 35 26 / .12);
   font-weight: 850;
+  overflow: hidden;
 }
+.community-icon > img, .community-sticker { display: block; width: 100%; height: 100%; }
+.community-icon > img { object-fit: cover; }
+.community-sticker { background: #f6f0e3 url('/community-stickers.webp') no-repeat; background-size: 400% 200%; }
 .tone-reactions { background: #ffdfaa; }
 .tone-animals { background: #d9ec9f; }
 .tone-work-school { background: #cce2fb; }
@@ -388,6 +392,9 @@ a { color: inherit; text-decoration: none; }
 .profile-login-id summary { width: fit-content; font-weight: 740; cursor: pointer; }
 .profile-login-id .composer-form { margin-top: 10px; }
 .gif-picker { padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); }
+.reaction-gif-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.gif-grid.reaction-gif-grid { grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); }
+.reaction-gif-grid button span { display: block; padding: 4px 2px; font-size: .75rem; font-weight: 650; text-align: center; }
 .gif-picker-search, .gif-picker-footer, .gif-attachment { display: flex; align-items: center; gap: 8px; }
 .comment-form .gif-picker-search input { margin-top: 0; }
 .gif-picker-footer { margin-top: 10px; flex-wrap: wrap; }
@@ -395,6 +402,8 @@ a { color: inherit; text-decoration: none; }
 .gif-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); gap: 6px; margin-top: 12px; }
 .gif-grid button { aspect-ratio: 1; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: var(--soft); }
 .gif-grid img { width: 100%; height: 100%; object-fit: contain; }
+.reaction-gif-grid button { aspect-ratio: auto; cursor: pointer; }
+.reaction-gif-grid button img { display: block; height: auto; aspect-ratio: 4 / 3; object-fit: cover; }
 .gif-attachment img { max-width: 100px; max-height: 90px; border-radius: 7px; }
 .comment-gif { margin: 8px 0 0; }
 .comment-gif img { max-width: min(100%, 260px); max-height: 220px; border-radius: 7px; }

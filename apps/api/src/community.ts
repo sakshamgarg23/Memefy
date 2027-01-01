@@ -2,12 +2,14 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { cloudVideoJobs } from './cloud-video.js';
 import { leaderboard } from './leaderboard.js';
 import { checkCommunityPosting, registerCommunities, writeInCommunity } from './communities.js';
+import { communityAvatars } from './community-avatars.js';
 import type { Mailer } from './mailbox.js';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { contentTypes, detectMedia, sendFile } from '../../../site/server/media.mjs';
+import { findReactionGif } from '../../../site/shared/media-catalog.mjs';
 import { digest, HttpError, identity, parse, uuid } from './identity.js';
 import type { managedAuth } from './neon-auth.js';
 import { feedFields, moderationFields, moderationFilters, postFields, postId, posts, type Pool } from './posts.js';
@@ -30,7 +32,7 @@ interface Options {
   backgroundVideo?: { ffmpeg: string | (() => Promise<string>); defer: (work: Promise<unknown>) => void; cronSecret?: string };
   adminPassword?: string;
   klipyAppKey?: string | (() => string | null);
-  listCategories: () => Promise<{ id: string; name: string; description: string }[]>;
+  listCategories: () => Promise<{ id: string; name: string; description: string; avatar?: string | null }[]>;
 }
 
 export function communityRoutes(app: FastifyInstance, options: Options) {
@@ -113,7 +115,8 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     });
   }
   let guestBoard: { expires: number; data: ReturnType<typeof leaderboard> } | undefined;
-  registerCommunities(app, pool, auth, () => { publicFeed.clear(); guestBoard = undefined; });
+  registerCommunities(app, pool, auth, communityAvatars(options.dataDir, r2, options.uploadsAvailable !== false),
+    () => { publicFeed.clear(); guestBoard = undefined; });
   app.get('/api/leaderboard', async (request, reply) => {
     const viewer = await auth.session(request);
     if (viewer?.id) {
@@ -256,7 +259,8 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
       gifSlug: z.string().regex(/^[a-z0-9_-]{1,180}$/i).optional(),
       parentId: uuid.optional(),
     }).refine((comment) => Boolean(comment.body || comment.gifSlug)), request.body);
-    if (gifSlug && !gifAppKey()) throw new HttpError(503, 'GIF replies are unavailable.');
+    if (gifSlug?.toLowerCase().startsWith('memeify-') && !findReactionGif(gifSlug)) throw new HttpError(400, 'Choose a GIF from the picker.');
+    if (gifSlug && !findReactionGif(gifSlug) && !gifAppKey()) throw new HttpError(503, 'This GIF source is unavailable.');
     const { id } = parse(params, request.params);
     const { rows: [post] } = await pool.query<{ community: string }>(
       'select community from posts where id=$1 and published and hidden_at is null', [id]);

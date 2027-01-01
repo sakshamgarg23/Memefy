@@ -2,6 +2,7 @@ export interface Community {
   id: string;
   name: string;
   description: string;
+  avatar?: string | null;
 }
 
 export type Vote = -1 | 0 | 1;

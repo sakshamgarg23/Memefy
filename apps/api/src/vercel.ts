@@ -72,7 +72,8 @@ async function createApp() {
       listCategories: database.listCategories,
       adminPassword: env.MEMEIFY_ADMIN_PASSWORD,
       mailer: brevoMailer(env.BREVO_SMTP_LOGIN, env.BREVO_SMTP_KEY, env.MEMEIFY_MAIL_FROM),
-      managed: managedAuth(env.NEON_AUTH_BASE_URL, env.NEON_AUTH_ORIGIN, process.env.VERCEL_URL),
+      managed: managedAuth(env.NEON_AUTH_BASE_URL, env.NEON_AUTH_ORIGIN, process.env.VERCEL_URL,
+        process.env.VERCEL_ENV === 'production' ? process.env.VERCEL_PROJECT_PRODUCTION_URL : undefined),
       klipyAppKey: process.env.KLIPY_APP_KEY?.trim(),
     });
   });

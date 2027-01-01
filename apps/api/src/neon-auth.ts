@@ -19,9 +19,12 @@ const claims = z.object({
   banned: z.boolean().nullish(),
 });
 
-export function managedAuth(baseUrl?: string, origin?: string, deploymentHost?: string) {
+export function managedAuth(baseUrl?: string, origin?: string, deploymentHost?: string, productionHost?: string) {
   if (!baseUrl || !origin) return undefined;
-  const callbackOrigins = new Set([origin, ...(deploymentHost ? ['https://' + deploymentHost] : [])]);
+  const callbackOrigins = new Set([origin]);
+  for (const host of [deploymentHost, productionHost]) {
+    if (host) callbackOrigins.add('https://' + host);
+  }
   const issuer = new URL(baseUrl).origin;
   const googleInitPath = new URL(baseUrl + '/sign-in/social/init').pathname;
   const keys = createRemoteJWKSet(new URL(baseUrl + '/.well-known/jwks.json'), { timeoutDuration: 4500 });

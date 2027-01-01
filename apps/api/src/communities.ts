@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { HttpError, parse, uuid, type identity } from './identity.js';
 import { postId, type Pool } from './posts.js';
+import { avatarBodyLimit, avatarChoice, avatarFields, type communityAvatars } from './community-avatars.js';
 
 const slug = z.string().max(48).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 const communityParams = z.object({ community: slug });
@@ -56,7 +57,7 @@ export function writeInCommunity<T>(pool: Pool, id: string, account: string | nu
   });
 }
 
-export function registerCommunities(app: FastifyInstance, pool: Pool, auth: Actor, invalidate: () => void) {
+export function registerCommunities(app: FastifyInstance, pool: Pool, auth: Actor, avatars: ReturnType<typeof communityAvatars>, invalidate: () => void) {
   async function checkModerator(client: Pick<Pool, 'query'>, community: string, account: string) {
     const { rowCount } = await client.query(
       'select 1 from community_moderators where community=$1 and account=$2', [community, account]);
@@ -75,6 +76,10 @@ export function registerCommunities(app: FastifyInstance, pool: Pool, auth: Acto
     if (await lockCommunity(client, community, write) !== actor) {
       throw new HttpError(403, 'Only the community owner can do that.');
     }
+  }
+
+  async function releaseAvatar(avatar: string | null | undefined) {
+    await avatars.remove(avatar).catch(() => app.log.warn('Could not remove a replaced community photo'));
   }
 
   async function setModerator(client: Client, community: string, owner: string | null, input: z.infer<typeof moderatorAccess>) {
@@ -156,7 +161,7 @@ export function registerCommunities(app: FastifyInstance, pool: Pool, auth: Acto
     const { community } = parse(communityParams, request.params);
     const viewer = await auth.session(request);
     const { rows: [result] } = await pool.query(
-      'select c.id,c.name,c.description,c.rules, ' +
+      'select c.id,c.name,c.description,c.rules,c.avatar, ' +
       '(select count(*)::int from community_members where community=c.id) as members, ' +
       'exists(select 1 from community_members where community=c.id and account=$2) as joined, ' +
       '(c.owner_account=$2) is true as owner, ' +
@@ -170,30 +175,60 @@ export function registerCommunities(app: FastifyInstance, pool: Pool, auth: Acto
     return result;
   });
 
-  app.post('/api/communities', async (request, reply) => {
-    const actor = await auth.requireVerified(request, 'Verify your email on your profile to create a community.');
-    const input = parse(communityInfo.extend({ id: slug, rules: rules.default('') }), request.body);
-    await auth.limit(reply, 'community-create:' + actor.id, 5, 3600_000);
-    await transaction(pool, async client => {
-      const inserted = await client.query(
-        'insert into categories(id,name,description,rules,owner_account) values ($1,$2,$3,$4,$5) on conflict(id) do nothing',
-        [input.id, input.name, input.description, input.rules, actor.id]);
-      if (!inserted.rowCount) throw new HttpError(409, 'This community address is already in use.');
-      await client.query('insert into community_members(community,account) values ($1,$2)', [input.id, actor.id]);
-    });
-    invalidate();
-    return reply.code(201).send(input);
+  app.get('/api/community-avatars/:image', { exposeHeadRoute: true }, async (request, reply) => {
+    const { image } = parse(z.object({ image: uuid }), request.params);
+    const result = await pool.query("select 1 from categories where avatar like 'photo:%' and avatar=$1", ['photo:' + image]);
+    if (!result.rowCount) throw new HttpError(404, 'Community image not found.');
+    return avatars.serve(image, request.method === 'HEAD', reply);
   });
 
-  app.put('/api/communities/:community/settings', async (request, reply) => {
+  app.post('/api/communities', { bodyLimit: avatarBodyLimit }, async (request, reply) => {
+    const actor = await auth.requireVerified(request, 'Verify your email on your profile to create a community.');
+    const { body, photo } = avatarFields(request.body);
+    const input = parse(communityInfo.extend({ id: slug, rules: rules.default(''), avatar: avatarChoice }), body);
+    await auth.limit(reply, 'community-create:' + actor.id, 5, 3600_000);
+    const avatar = photo ? await avatars.upload(photo) : input.avatar ?? null;
+    try {
+      await transaction(pool, async client => {
+        const inserted = await client.query(
+          'insert into categories(id,name,description,rules,owner_account,avatar) values ($1,$2,$3,$4,$5,$6) on conflict(id) do nothing',
+          [input.id, input.name, input.description, input.rules, actor.id, avatar]);
+        if (!inserted.rowCount) throw new HttpError(409, 'This community address is already in use.');
+        await client.query('insert into community_members(community,account) values ($1,$2)', [input.id, actor.id]);
+      });
+    } catch (error) {
+      if (error instanceof HttpError) await releaseAvatar(avatar);
+      throw error;
+    }
+    invalidate();
+    return reply.code(201).send({ ...input, avatar });
+  });
+
+  app.put('/api/communities/:community/settings', { bodyLimit: avatarBodyLimit }, async (request, reply) => {
     const actor = await auth.requireVerified(request);
     const { community } = parse(communityParams, request.params);
-    const { name, description } = parse(communityInfo, request.body);
+    const { body, photo } = avatarFields(request.body);
+    const input = parse(communityInfo.extend({ avatar: avatarChoice }), body);
     await auth.limit(reply, 'community-mod:' + actor.id, 60, 60_000);
-    await transaction(pool, async client => {
-      await requireOwner(client, community, actor.id, true);
-      await client.query('update categories set name=$2,description=$3 where id=$1', [community, name, description]);
-    });
+    if (photo) {
+      await requireOwner(pool, community, actor.id, false);
+      await auth.limit(reply, 'community-photo:' + actor.id, 10, 600_000);
+    }
+    const avatar = photo ? await avatars.upload(photo) : input.avatar;
+    try {
+      const previous = await transaction(pool, async client => {
+        await requireOwner(client, community, actor.id, true);
+        const { rows: [current] } = await client.query<{ avatar: string | null }>('select avatar from categories where id=$1', [community]);
+        if (!current) throw new HttpError(404, 'Community not found.');
+        await client.query('update categories set name=$2,description=$3,avatar=$4 where id=$1',
+          [community, input.name, input.description, avatar === undefined ? current.avatar : avatar]);
+        return current.avatar;
+      });
+      if (avatar !== undefined && avatar !== previous) await releaseAvatar(previous);
+    } catch (error) {
+      if (error instanceof HttpError) await releaseAvatar(avatar);
+      throw error;
+    }
     invalidate();
     return { ok: true };
   });
@@ -379,7 +414,7 @@ export function registerCommunities(app: FastifyInstance, pool: Pool, auth: Acto
       "participation as (select community,author_account from posts where published and hidden_at is null and created_at>$1 union " +
       "select p.community,c.author_account from comments c join posts p on p.id=c.post " +
       "where p.published and p.hidden_at is null and c.removed_scope is null and c.created_at>$1) " +
-      "select c.id,c.name,c.description,c.rules,coalesce((select jsonb_agg(a.handle order by a.handle) from community_moderators m " +
+      "select c.id,c.name,c.description,c.rules,c.avatar,coalesce((select jsonb_agg(a.handle order by a.handle) from community_moderators m " +
       "join accounts a on a.id=m.account where m.community=c.id),'[]'::jsonb) as moderators, " +
       '(select count(*)::int from visits where community=c.id and shared_day is not null) as "sharedVisitors", ' +
       '(select count(*)::int from visits where community=c.id and last_day>shared_day) as "returnedVisitors", ' +

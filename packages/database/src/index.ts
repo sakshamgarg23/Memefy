@@ -10,6 +10,7 @@ export interface Category {
   id: string;
   name: string;
   description: string;
+  avatar?: string | null;
 }
 
 export interface PlatformDatabase {
@@ -45,7 +46,7 @@ export function openPlatformDatabase(options: PoolOptions): PlatformDatabase & {
   return {
     pool,
     async ready() {
-      await db.select({ rules: categories.rules, ownerAccount: categories.ownerAccount }).from(categories).limit(1);
+      await db.select({ rules: categories.rules, ownerAccount: categories.ownerAccount, avatar: categories.avatar }).from(categories).limit(1);
       await db.select({ community: communityMembers.community }).from(communityMembers).limit(1);
       await db.select({ published: posts.published }).from(posts).limit(1);
       await db.select({ storage: mediaJobs.storage }).from(mediaJobs).limit(1);
@@ -58,6 +59,7 @@ export function openPlatformDatabase(options: PoolOptions): PlatformDatabase & {
         id: categories.id,
         name: categories.name,
         description: categories.description,
+        avatar: categories.avatar,
       }).from(categories).orderBy(asc(categories.displayOrder), asc(categories.id));
     },
     close: () => pool.end(),

@@ -11,7 +11,8 @@ import { BrandLogo } from './BrandLogo';
 import { DesktopHomeRail } from './DesktopHomeRail';
 import { Composer } from './Composer';
 import { CommunityAppeal, CommunityHeader, CreateCommunityDialog, type CommunityOrder } from './Communities';
-import { CommunityIcon, PostCard, PostPage, type PostActions } from './Post';
+import { PostCard, PostPage, type PostActions } from './Post';
+import { CommunityIcon } from './CommunityIcon';
 import { ThemeToggle } from './ThemeToggle';
 import { FocusMode } from './FocusMode';
 import { ProfilePage } from './Profile';
@@ -781,7 +782,7 @@ export function App() {
                 </button>}
                 {communities.map((community) => (
                   <button type="button" key={community.id} aria-current={!profileId && activeCommunity?.id === community.id ? 'page' : undefined} onClick={() => changeCommunity(community.id)}>
-                    <CommunityIcon id={community.id} name={community.name} /> {community.name}
+                    <CommunityIcon {...community} /> {community.name}
                   </button>
                 ))}
               </div>
@@ -823,7 +824,7 @@ export function App() {
               <p>{description}</p>
             </div>
             {activeCommunity
-              ? <CommunityIcon id={activeCommunity.id} name={activeCommunity.name} />
+              ? <CommunityIcon {...activeCommunity} />
               : <Sticker className="feed-decoration" size={79} strokeWidth={1.45} aria-hidden="true" />}
           </header>}
           <div className={desktopHome ? 'feed-controls home-feed-controls' : 'feed-controls'}>

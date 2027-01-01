@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, ImagePlus, Plus, X } from 'lucide-react';
 import { ApiError, type Community, type Post, request, send } from './community';
 import { Modal } from './Modal';
-import { CommunityIcon } from './Post';
+import { CommunityIcon } from './CommunityIcon';
 import './composer.css';
 
 const uploadTypes: Record<string, string> = {
@@ -204,7 +204,7 @@ export function Composer({ communities, defaultCommunity, asAdmin, onPublished, 
         <div>
           <label htmlFor={communityId}>Community</label>
           <span className="post-composer-community" data-selected={Boolean(community)}>
-            {community && <CommunityIcon id={community.id} name={community.name} />}
+            {community && <CommunityIcon {...community} />}
             <select id={communityId} name="community" value={community?.id ?? ''} onChange={(event) => setSelectedCommunity(event.target.value)} required>
               <option value="" disabled>Choose a community</option>
               {communities.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}

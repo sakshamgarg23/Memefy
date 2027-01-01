@@ -15,6 +15,7 @@ test('verified Neon accounts keep their existing creator identity and cannot ran
   const { publicKey, privateKey } = await generateKeyPair('EdDSA');
   const key = { ...await exportJWK(publicKey), kid: 'test-key', alg: 'EdDSA' };
   const preview = 'https://preview.example.test';
+  const production = 'https://moxio.example.test';
   let socialBody;
   let forwardedVerifier;
   const upstream = createServer((request, response) => {
@@ -67,7 +68,7 @@ test('verified Neon accounts keep their existing creator identity and cannot ran
   });
   await app.register(async scope => communityRoutes(scope, {
     pool: db.pool, secure: true, dataDir: tmpdir(), processMedia: false, listCategories: db.listCategories,
-    managed: managedAuth(issuer + '/auth', preview),
+    managed: managedAuth(issuer + '/auth', preview, undefined, new URL(production).hostname),
   }));
   const { rows: [{ avatarId }] } = await db.pool.query(`insert into accounts(id, handle, login_id, password, mailbox_key, board_unlocked)
     values ($1,$2,$2,'test',$3,true) returning avatar_id::text as "avatarId"`, [id, handle, mailboxKey(email)]);
@@ -128,9 +129,22 @@ test('verified Neon accounts keep their existing creator identity and cannot ran
   assert.deepEqual(socialBody, { provider: 'google', callbackURL: preview + '/?auth=google',
     errorCallbackURL: preview + '/?auth=google&failed=1', disableRedirect: true });
   assert.match(String(social.headers['set-cookie']), /session_challenge=fixture; Secure; HttpOnly; Path=\/api\/neon-auth; SameSite=Lax/);
+  const productionSocial = await app.inject({
+    method: 'POST', url: '/api/neon-auth/sign-in/social',
+    headers: { host: new URL(production).hostname, origin: production, 'x-memeify-request': '1' },
+    payload: {},
+  });
+  assert.equal(productionSocial.statusCode, 200, productionSocial.body);
+  assert.equal(socialBody.callbackURL, production + '/?auth=google');
+  const untrustedSocial = await app.inject({
+    method: 'POST', url: '/api/neon-auth/sign-in/social',
+    headers: { host: 'untrusted.example.test', origin: 'https://untrusted.example.test', 'x-memeify-request': '1' },
+    payload: {},
+  });
+  assert.equal(untrustedSocial.statusCode, 403);
   const exchange = await app.inject({
     url: '/api/neon-auth/get-session?neon_auth_session_verifier=fixture_verifier',
-    headers: { host: 'preview.example.test', 'x-memeify-request': '1',
+    headers: { host: new URL(production).hostname, 'x-memeify-request': '1',
       cookie: '__Secure-neon-auth.session_token=owned-by-neon' },
   });
   assert.equal(exchange.statusCode, 200, exchange.body);

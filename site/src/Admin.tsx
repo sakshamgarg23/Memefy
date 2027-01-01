@@ -3,7 +3,7 @@ import { Activity, ArrowUpRight, Bot, CircleHelp, LockKeyhole, LogOut, Plus, Ref
 import { ApiError, type Community, type Post, postPath, request, send } from './community';
 import { Composer } from './Composer';
 import { BrandLogo } from './BrandLogo';
-import { CommunityIcon } from './Post';
+import { CommunityIcon } from './CommunityIcon';
 import { ThemeToggle } from './ThemeToggle';
 import { AdminModeration } from './AdminModeration';
 import { AdminCommunities } from './AdminCommunities';
@@ -212,7 +212,7 @@ export function Admin() {
                 <div className="publish-communities">
                   {stats.communities.map((community) => (
                     <button className="publish-community" type="button" key={community.id} onClick={() => setPublishing({ community: community.id })}>
-                      <CommunityIcon id={community.id} name={community.name} />
+                      <CommunityIcon {...community} />
                       {community.name}
                       <ArrowUpRight size={17} aria-hidden="true" />
                     </button>

@@ -80,7 +80,7 @@ export function r2Storage(settings: R2Settings) {
     return bytes;
   }
 
-  async function saveRendition(name: string, bytes: Buffer, type: 'video/mp4' | 'image/jpeg') {
+  async function saveRendition(name: string, bytes: Buffer, type: 'video/mp4' | 'image/jpeg' | 'image/webp') {
     await client.send(new PutObjectCommand({ Bucket: bucket, Key: published(name), Body: bytes,
       ContentLength: bytes.length, ContentType: type, CacheControl: 'private, max-age=60' }), io());
   }

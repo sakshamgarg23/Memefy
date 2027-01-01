@@ -1,11 +1,32 @@
 import { useEffect, useState } from 'react';
 import { klipyGifs, type KlipyGif } from './klipy';
+import { reactionGifs } from '../shared/media-catalog.mjs';
 
-export function GifPicker({ appKey, customerId, onSelect }: {
-  appKey: string;
+interface GifPickerProps {
+  appKey?: string | null;
   customerId: string;
   onSelect: (gif: KlipyGif, query: string) => void;
-}) {
+}
+
+export function GifPicker({ appKey, customerId, onSelect }: GifPickerProps) {
+  const [online, setOnline] = useState(false);
+  return <section className="gif-picker" aria-label="GIF picker">
+    <div className="reaction-gif-heading">
+      <strong>{online ? 'Search GIFs' : 'Reaction GIFs'}</strong>
+      {appKey && <button type="button" className="text-button" aria-pressed={online}
+        onClick={() => setOnline(!online)}>{online ? 'Back to reactions' : 'Search online'}</button>}
+    </div>
+    {online && appKey ? <KlipySearch appKey={appKey} customerId={customerId} onSelect={onSelect} />
+      : <div className="gif-grid reaction-gif-grid">
+        {reactionGifs.map(gif => <button key={gif.slug} type="button" aria-label={gif.title} onClick={() => onSelect(gif, '')}>
+          <img src={gif.preview} alt="" />
+          <span>{gif.title}</span>
+        </button>)}
+      </div>}
+  </section>;
+}
+
+function KlipySearch({ appKey, customerId, onSelect }: GifPickerProps & { appKey: string }) {
   const [text, setText] = useState('');
   const [filter, setFilter] = useState({ query: '', page: 1 });
   const [result, setResult] = useState<{ gifs: KlipyGif[]; hasNext: boolean } | null>(null);
@@ -27,7 +48,7 @@ export function GifPicker({ appKey, customerId, onSelect }: {
   }
 
   return (
-    <section className="gif-picker" aria-label="KLIPY GIF picker">
+    <div aria-label="KLIPY GIF search">
       <div className="gif-picker-search">
         <input aria-label="Search KLIPY" placeholder="Search KLIPY" value={text} maxLength={100}
           onChange={(event) => setText(event.target.value)} onKeyDown={(event) => {
@@ -49,6 +70,6 @@ export function GifPicker({ appKey, customerId, onSelect }: {
         {result?.hasNext && <button className="button" type="button"
           onClick={() => setFilter({ ...filter, page: filter.page + 1 })}>Next</button>}
       </div>
-    </section>
+    </div>
   );
 }

@@ -6,6 +6,7 @@ export const categories = pgTable('categories', {
   name: varchar('name', { length: 80 }).notNull(),
   description: text('description').notNull().default(''),
   rules: text('rules').notNull().default(''),
+  avatar: text('avatar'),
   ownerAccount: uuid('owner_account').references(() => accounts.id, { onDelete: 'set null' }),
   displayOrder: smallint('display_order').notNull().default(0),
 }, (table) => [
@@ -13,6 +14,8 @@ export const categories = pgTable('categories', {
   check('categories_name_nonempty', sql`length(trim(${table.name})) > 0`),
   check('categories_display_order_nonnegative', sql`${table.displayOrder} >= 0`),
   index('categories_owner_account').on(table.ownerAccount).where(sql`${table.ownerAccount} is not null`),
+  check('categories_avatar_check', sql`${table.avatar} ~ '^(sticker:[a-z-]{1,32}|photo:[a-f0-9-]{36})$'`),
+  uniqueIndex('categories_photo_avatar').on(table.avatar).where(sql`${table.avatar} like 'photo:%'`),
 ]);
 
 const time = (name: string) => bigint(name, { mode: 'number' });

@@ -109,6 +109,8 @@
 }
 .home-post-byline strong { color: var(--ink); font-size: 15px; font-weight: 800; }
 .home-post-byline .text-button { font-weight: 650; }
+.home-post-byline .home-post-community { display: inline-flex; align-items: center; gap: 4px; }
+.home-post-byline .home-post-community .community-icon { width: 17px; height: 17px; border-radius: 4px; font-size: 10px; }
 .home-post-byline .text-button:hover { color: var(--link); text-decoration: underline; }
 .home-post-byline time { font-size: 12px; }
 .home-post-byline > :not(:first-child)::before { margin-right: 8px; content: '·'; color: var(--muted); }
