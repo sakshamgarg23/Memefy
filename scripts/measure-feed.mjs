@@ -15,17 +15,22 @@ async function readPage(path, body) {
   const response = await fetch(origin + path, { method: 'POST', headers, body: JSON.stringify(body) });
   const bytes = await response.arrayBuffer();
   if (!response.ok) throw Error(path + ' returned ' + response.status);
-  return { ms: performance.now() - start, bytes: bytes.byteLength, encoding: response.headers.get('content-encoding'), data: JSON.parse(Buffer.from(bytes)) };
+  return { ms: performance.now() - start, bytes: bytes.byteLength, encoding: response.headers.get('content-encoding'),
+    serverMs: Number(/dur=([\d.]+)/.exec(response.headers.get('server-timing') ?? '')?.[1]) || null,
+    data: JSON.parse(Buffer.from(bytes)) };
 }
 const first = await readPage('/api/home', {});
 const fullFeed = [...first.data.posts, ...(await readPage('/api/home/page', { ids: first.data.remainingIds.slice(0, 20) })).data.posts];
 const ids = first.data.remainingIds.slice(0, 20);
 const result = { origin, recordedAt: new Date().toISOString(), api: {}, media: [] };
 for (const [path, body] of [['/api/home', {}], ['/api/home/page', { ids }]]) {
-  const times = [];
+  const times = [], serverTimes = [];
   let last;
-  for (let i = 0; i < 30; i++) { last = await readPage(path, body); times.push(last.ms); }
-  result.api[path] = { samples: times.length, p50: percentile(times, .5), p95: percentile(times, .95), bytes: last.bytes, encoding: last.encoding };
+  for (let i = 0; i < Number(process.env.MEMEIFY_BENCH_SAMPLES ?? 30); i++) {
+    last = await readPage(path, body); times.push(last.ms); if(last.serverMs!==null) serverTimes.push(last.serverMs);
+  }
+  result.api[path] = { samples: times.length, p50: percentile(times, .5), p95: percentile(times, .95),
+    serverP95: serverTimes.length ? percentile(serverTimes,.95) : null, bytes: last.bytes, encoding: last.encoding };
 }
 for (const post of [...first.data.posts, ...(await readPage('/api/home/page', { ids })).data.posts].filter(p => p.kind !== 'text').slice(0, 12)) {
   const start = performance.now();
@@ -114,7 +119,7 @@ try {
   await send('Performance.enable');
   await send('Page.enable');
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-    window.feedMetrics = {lcp:0,cls:0,longTasks:0,longTaskMs:0,interactions:[],firstMeme:0,firstVideo:0};
+    window.feedMetrics = {lcp:0,cls:0,longTasks:0,longTaskMs:0,interactions:[],firstMeme:0,firstVideo:0,shifts:[]};
     function mediaReady(e) {
       if(!e.target.closest?.('[data-feed-post] .post-media')) return;
       const r=e.target.getBoundingClientRect();
@@ -124,7 +129,10 @@ try {
     document.addEventListener('load',mediaReady,true);
     document.addEventListener('loadeddata',mediaReady,true);
     new PerformanceObserver(list => list.getEntries().forEach(e => window.feedMetrics.lcp=e.startTime)).observe({type:'largest-contentful-paint',buffered:true});
-    new PerformanceObserver(list => list.getEntries().forEach(e => {if(!e.hadRecentInput) window.feedMetrics.cls+=e.value})).observe({type:'layout-shift',buffered:true});
+    new PerformanceObserver(list => list.getEntries().forEach(e => {if(!e.hadRecentInput) {
+      window.feedMetrics.cls+=e.value;
+      window.feedMetrics.shifts.push({time:e.startTime,value:e.value,sources:e.sources.map(s=>({tag:s.node?.tagName,classes:s.node?.className,previous:s.previousRect.toJSON(),current:s.currentRect.toJSON()}))});
+    }})).observe({type:'layout-shift',buffered:true});
     new PerformanceObserver(list => list.getEntries().forEach(e => {window.feedMetrics.longTasks++;window.feedMetrics.longTaskMs+=e.duration})).observe({type:'longtask',buffered:true});
     new PerformanceObserver(list => list.getEntries().forEach(e => {if(e.interactionId) window.feedMetrics.interactions.push(e.duration)})).observe({type:'event',buffered:true,durationThreshold:16});
   ` });
