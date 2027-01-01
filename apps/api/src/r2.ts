@@ -64,7 +64,7 @@ export function r2Storage(settings: R2Settings) {
     });
     const playback = !head && !attachment && /\.(?:mp4|webm)$/.test(name);
     // Keep repeat reads on the same browser cache key without increasing the five-minute lifetime.
-    const signingDate = playback ? new Date(Math.floor(Date.now() / 60_000) * 60_000) : undefined;
+    const signingDate = !head && !attachment ? new Date(Math.floor(Date.now() / 60_000) * 60_000) : undefined;
     const url = await getSignedUrl(client, command, { expiresIn: 300, signingDate });
     return { url, playback };
   }

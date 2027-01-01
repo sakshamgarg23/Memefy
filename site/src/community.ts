@@ -18,6 +18,9 @@ export interface Post {
   kind: 'image' | 'video' | 'text';
   media: string;
   poster: string | null;
+  mediaWidth?: number | null;
+  mediaHeight?: number | null;
+  mediaVariants?: { src: string; width: number; height: number }[];
   alt: string;
   tags: string;
   createdAt: number;

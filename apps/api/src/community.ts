@@ -194,6 +194,7 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
   });
 
   app.post('/api/home', { bodyLimit: 1_250_000 }, async (request, reply) => {
+    const started = performance.now();
     const { guestViews = [] } = parse(homeInput, request.body);
     const account = await auth.session(request);
     const viewer = account?.id ?? null;
@@ -201,13 +202,25 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     const [communities, ids, clips] = await Promise.all([
       options.listCategories(), home.rank((viewer ? 'account:' : 'guest:') + id, viewer, viewer ? [] : guestViews), store.clips(viewer),
     ]);
-    return { communities, clips, posts: await store.byIds(ids.slice(0, pageSize), viewer), remainingIds: ids.slice(pageSize) };
+    const page = await store.byIds(ids.slice(0, pageSize), viewer);
+    reply.header('Server-Timing', `home;dur=${(performance.now() - started).toFixed(1)}`);
+    return { communities, clips, posts: page, remainingIds: ids.slice(pageSize) };
   });
 
-  app.post('/api/home/page', { bodyLimit: 4_096 }, async (request) => {
+  app.post('/api/home/page', { bodyLimit: 4_096 }, async (request, reply) => {
+    const started = performance.now();
     const { ids } = parse(z.object({ ids: z.array(postId).min(1).max(pageSize) }), request.body);
     const account = await auth.session(request);
-    return { posts: await store.byIds([...new Set(ids)], account?.id ?? null) };
+    const page = await store.byIds([...new Set(ids)], account?.id ?? null);
+    reply.header('Server-Timing', `page;dur=${(performance.now() - started).toFixed(1)}`);
+    return { posts: page };
+  });
+
+  app.post('/api/home/visibility', { bodyLimit: 32_768 }, async request => {
+    const { ids } = parse(z.object({ ids: z.array(postId).max(240) }), request.body);
+    const { rows } = await pool.query<{ id: string }>(
+      'select id from posts where id=any($1::varchar[]) and published and hidden_at is null', [ids]);
+    return { ids: rows.map(row => row.id) };
   });
 
   app.post('/api/home/impressions', { bodyLimit: 1_250_000 }, async (request, reply) => {
@@ -445,7 +458,10 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
         return reply.code(created ? 201 : 200).send(await store.find(id, author.id));
       }
       const prior = await existing();
-      if (prior) return respond(prior.published);
+      if (prior) {
+        if (videos) scheduleVideo(videos.runUpload(id));
+        return respond(prior.published);
+      }
       await checkCommunityPosting(pool, community, author.id);
       const kind = await r2.publish(author.key, name, type);
       const queued = kind === 'video' && Boolean(videos);
@@ -456,10 +472,13 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
           values($1,$2,$3,$4,$5,$6,$7,$8,'',$9,not $11::boolean,$10) on conflict(id) do nothing returning id
           ), job as (
             insert into media_jobs(post,owner,source,available_at,storage)
-              select id,$10,$12,$9,'r2' from inserted where $11::boolean
+              select id,$10,$12,$9,'r2' from inserted where $13::boolean
           ) select id from inserted`,
-        [id, title, community, author.handle, body, kind, media, alt || title, Date.now(), author.id, queued, name]));
-        if (inserted.rowCount) return respond(!queued, true);
+        [id, title, community, author.handle, body, kind, media, alt || title, Date.now(), author.id, queued, name, Boolean(videos)]));
+        if (inserted.rowCount) {
+          if (videos && !queued) scheduleVideo(videos.runUpload(id));
+          return respond(!queued, true);
+        }
         const duplicate = await existing();
         if (!duplicate) throw new HttpError(409, 'This upload is unavailable.');
         return respond(duplicate.published);
@@ -473,10 +492,10 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
       const { name } = parse(z.object({ name: z.string().regex(uploadName) }), request.params);
       const { download } = parse(z.object({ download: z.literal('1').optional() }), request.query);
       const { rows: [target] } = await pool.query<{ name: string }>(`select
-        case when p.media=$1 or p.poster=$1 then $2::text else substring(p.media from length('/api/media/r2/')+1) end as name
-        from posts p where p.hidden_at is null and p.published and (p.media=$1 or p.poster=$1 or exists (
+        case when p.media=$1 or p.poster=$1 or p.media_variants @> $3::jsonb then $2::text else substring(p.media from length('/api/media/r2/')+1) end as name
+        from posts p where p.hidden_at is null and p.published and (p.media=$1 or p.poster=$1 or p.media_variants @> $3::jsonb or exists (
           select 1 from media_jobs j where j.post=p.id and j.storage='r2' and j.status='ready' and j.source=$2
-        )) limit 1`, ['/api/media/r2/' + name, name]);
+        )) limit 1`, ['/api/media/r2/' + name, name, JSON.stringify([{ src: '/api/media/r2/' + name }])]);
       if (!target || !uploadName.test(target.name)) throw new HttpError(404, 'Media not found.');
       const delivery = await r2.download(target.name, request.method === 'HEAD', download === '1');
       // A short TTL bounds how long a newly moderated video's redirect remains in the edge cache.

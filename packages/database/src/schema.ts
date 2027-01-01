@@ -56,6 +56,9 @@ export const posts = pgTable('posts', {
   kind: text('kind').notNull(),
   media: text('media').notNull(),
   poster: text('poster'),
+  mediaWidth: integer('media_width'),
+  mediaHeight: integer('media_height'),
+  mediaVariants: jsonb('media_variants').notNull().default([]),
   alt: text('alt').notNull(),
   tags: text('tags').notNull(),
   createdAt: time('created_at').notNull(),
@@ -75,6 +78,7 @@ export const posts = pgTable('posts', {
   index('posts_media').on(t.media).where(sql`${t.hiddenAt} is null and ${t.published}`),
   index('posts_author_account').on(t.authorAccount, t.createdAt.desc(), t.id.desc()).where(sql`${t.published} and ${t.hiddenAt} is null`),
   index('posts_poster').on(t.poster).where(sql`${t.hiddenAt} is null and ${t.published} and ${t.poster} is not null`),
+  index('posts_media_variants').using('gin', t.mediaVariants).where(sql`${t.published} and ${t.hiddenAt} is null`),
   index('posts_search').using('gin', sql`to_tsvector('simple', ${t.title} || ' ' || ${t.body} || ' ' || ${t.alt} || ' ' || ${t.tags} || ' ' || ${t.author})`),
 ]);
 

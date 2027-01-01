@@ -1,15 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ArrowLeft, ArrowUpRight, Bookmark, CircleUserRound, Flame, House, LayoutGrid, Play, Plus, RefreshCw, Search, Shuffle, Sticker, Trophy, Video, X,
 } from 'lucide-react';
 import { ApiError, type Account, type Community, type Post, type Vote, communityPath, matchesSearch, postPath, profilePath, request, send, store, stored } from './community';
 import { AccountDialog } from './Account';
-import { NeonAccountDialog } from './NeonAccount';
 import { clearNeonAccount, loadNeonAccount, neonAuth } from './neon-auth';
 import { BrandLogo } from './BrandLogo';
 import { DesktopHomeRail } from './DesktopHomeRail';
-import { Composer } from './Composer';
 import { CommunityAppeal, CommunityHeader, CreateCommunityDialog, type CommunityOrder } from './Communities';
 import { PostCard, PostPage, type PostActions } from './Post';
 import { CommunityIcon } from './CommunityIcon';
@@ -18,12 +16,15 @@ import { FocusMode } from './FocusMode';
 import { ProfilePage } from './Profile';
 import { ProfileAvatar } from './ProfileAvatar';
 import { trendingScore } from './trending';
-import { Leaderboard } from './Leaderboard';
 import { LoadingSkeleton, PostSkeleton } from './Skeleton';
 import { useOptimisticReactions } from './useOptimisticReactions';
 import { guestViews, syncHomeViews, useHomeImpressions } from './home-impressions';
 import { pickSurprise, readSurpriseActivity, trackSurprise, type SurpriseActivity, type SurpriseSignal } from './surprise';
 import './desktop-home.css';
+import { discoveryBudget, useCurrentCallback, useUpcomingImages } from './feed-performance';
+const NeonAccountDialog = lazy(() => import('./NeonAccount').then(module => ({ default: module.NeonAccountDialog })));
+const Composer = lazy(() => import('./Composer').then(module => ({ default: module.Composer })));
+const Leaderboard = lazy(() => import('./Leaderboard').then(module => ({ default: module.Leaderboard })));
 const boardPath = () => /^\/leaderboard\/?$/.test(location.pathname);
 const composerPath = '/create';
 const isComposerPath = () => /^\/create\/?$/.test(location.pathname);
@@ -97,6 +98,11 @@ export function App() {
   const [homeRemaining, setHomeRemaining] = useState<string[]>([]);
   const homeSentinel = useRef<HTMLDivElement>(null);
   const moreRequest = useRef<number | undefined>(undefined);
+  const pageRequest = useRef<{ version: number; controller: AbortController; promise: Promise<Partial<FeedPage> & { posts: Post[] }> } | null>(null);
+  const preparedPage = useRef<{ version: number; time: number; page: Partial<FeedPage> & { posts: Post[] } } | null>(null);
+  const resumeFeed = useRef(false);
+  const feedScroll = useRef(0);
+  const savedFeedKey = useRef('');
   const [feedTotal, setFeedTotal] = useState<{ query: string; accountId?: string; count: number } | null>(null);
   const [moreLoading, setMoreLoading] = useState(false);
   const [moreError, setMoreError] = useState('');
@@ -151,6 +157,7 @@ export function App() {
   if (queryText) filters.set('q', queryText);
   const feedQuery = filters.toString();
   const personalizedHome = view === 'home' && !queryText;
+  useUpcomingImages(posts, onPostList && !loading);
   const canLoadMore = Boolean(cursor || homeRemaining.length);
   const totalPosts = feedTotal?.query === feedQuery && feedTotal.accountId === account?.id ? feedTotal.count : undefined;
   // Saved entries stay in the loaded page until the next fetch, so adjust the snapshot for removals.
@@ -296,6 +303,25 @@ export function App() {
   }, [composing, openPost?.id, openPost?.title]);
 
   useEffect(() => {
+    const key = `${feedQuery}:${account?.id ?? 'guest'}:${reload}`;
+    if (resumeFeed.current && !openId && savedFeedKey.current === key) {
+      resumeFeed.current = false;
+      window.requestAnimationFrame(() => window.scrollTo(0, feedScroll.current));
+      const controller = new AbortController();
+      void send<{ ids: string[] }>('/api/home/visibility', 'POST', { ids: posts.map(post => post.id).slice(0, 240) }, controller.signal)
+        .then(({ ids }) => {
+          if (controller.signal.aborted) return;
+          const eligible = new Set(ids);
+          setPosts(current => current.filter(post => eligible.has(post.id)));
+        }).catch(error => {
+          if (!controller.signal.aborted) {
+            setPosts([]);
+            setLoadError((error as Error).message);
+          }
+        });
+      return () => controller.abort();
+    }
+    if (!openId) resumeFeed.current = false;
     loadVersion.current++;
     if (openId || (personalizedHome && !accountReady)) return;
     const controller = new AbortController();
@@ -339,7 +365,12 @@ export function App() {
       })
       .catch((error: Error) => { if (!controller.signal.aborted) setLoadError(error.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      pageRequest.current?.controller.abort();
+      pageRequest.current = null;
+      preparedPage.current = null;
+    };
   }, [reload, feedQuery, personalizedHome, accountReady, account?.id, openId]);
 
   useEffect(() => {
@@ -357,40 +388,62 @@ export function App() {
     return () => controller.abort();
   }, [openId, platform, account?.id, reload]);
 
-  async function loadMore() {
+  async function loadMore(prepare = false) {
     const version = loadVersion.current;
-    if (!canLoadMore || moreRequest.current === version) return;
-    moreRequest.current = version;
+    if (!canLoadMore || (!prepare && moreRequest.current === version)) return;
+    if (prepare && preparedPage.current?.version === version) return;
+    if (!prepare) moreRequest.current = version;
     const readRevision = reactions.readRevision();
-    setMoreLoading(true);
-    setMoreError('');
+    if (!prepare) { setMoreLoading(true); setMoreError(''); }
     try {
       const ids = homeRemaining.slice(0, 20);
-      const page = ids.length
-        ? await send<{ posts: Post[]; nextCursor?: never }>('/api/home/page', 'POST', { ids })
-        : await request<FeedPage>(`/api/posts?${feedQuery}&cursor=${encodeURIComponent(cursor!)}`);
+      let buffered = preparedPage.current;
+      // A short-lived, account-scoped memory buffer avoids displaying stale moderation state.
+      if (buffered && Date.now() - buffered.time > 10_000) buffered = null;
+      if (!buffered && pageRequest.current?.version !== version) {
+        const controller = new AbortController();
+        const promise = ids.length
+          ? send<{ posts: Post[] }>('/api/home/page', 'POST', { ids }, controller.signal)
+          : request<FeedPage>(`/api/posts?${feedQuery}&cursor=${encodeURIComponent(cursor!)}`, { signal: controller.signal });
+        pageRequest.current = { version, controller, promise };
+      }
+      const page = buffered?.page ?? await pageRequest.current!.promise;
       if (loadVersion.current !== version) return;
+      if (prepare) {
+        preparedPage.current = { version, time: Date.now(), page };
+        return;
+      }
+      preparedPage.current = null;
       setPosts((previous) => [...previous, ...page.posts.filter((post) => !previous.some((item) => item.id === post.id))
         .map(post => withRecentReactions(post, readRevision))]);
       if (ids.length) setHomeRemaining(homeRemaining.slice(ids.length));
       else setCursor(page.nextCursor ?? null);
     } catch (reason) {
-      if (loadVersion.current === version) setMoreError((reason as Error).message);
+      if (!prepare && loadVersion.current === version && (reason as Error).name !== 'AbortError') setMoreError((reason as Error).message);
     } finally {
-      if (moreRequest.current === version) moreRequest.current = undefined;
-      if (loadVersion.current === version) setMoreLoading(false);
+      if (pageRequest.current?.version === version) pageRequest.current = null;
+      if (!prepare) {
+        if (moreRequest.current === version) moreRequest.current = undefined;
+        if (loadVersion.current === version) setMoreLoading(false);
+      }
     }
   }
 
   useEffect(() => {
     const sentinel = homeSentinel.current;
-    if (!sentinel || !homeRemaining.length || loading || moreLoading || moreError || !('IntersectionObserver' in window)) return;
+    if (!sentinel || !canLoadMore || !onPostList || loading || moreLoading || moreError || !('IntersectionObserver' in window)) return;
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) void loadMore();
-    }, { rootMargin: '400px' });
+    }, { rootMargin: discoveryBudget().posts ? '400px' : '0px' });
     observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [homeRemaining, loading, moreLoading, moreError, onPostList]);
+    const cards = document.querySelectorAll('[data-feed-post]');
+    const trigger = cards[Math.max(0, cards.length - 7)];
+    const predictive = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting) && discoveryBudget().posts) void loadMore(true);
+    }, { rootMargin: '100px' });
+    if (trigger) predictive.observe(trigger);
+    return () => { observer.disconnect(); predictive.disconnect(); };
+  }, [homeRemaining, cursor, loading, moreLoading, moreError, onPostList]);
 
 
   useEffect(() => {
@@ -514,6 +567,11 @@ export function App() {
   }
 
   function openPostPage(post: Post, path = postPath(post.id), replaceComposer = false) {
+    if (onPostList && personalizedHome) {
+      feedScroll.current = window.scrollY;
+      savedFeedKey.current = `${feedQuery}:${account?.id ?? 'guest'}:${reload}`;
+      resumeFeed.current = true;
+    }
     document.querySelectorAll('video').forEach((video) => video.pause());
     if (replaceComposer) history.replaceState({ fromFeed: Boolean(history.state?.fromComposerEntry) }, '', path);
     else history.pushState({ fromFeed: true }, '', path);
@@ -714,11 +772,15 @@ export function App() {
       vote,
       score: post.score + vote - post.vote,
       saved: reactions.optimistic(reactionPath(post.id, 'bookmark'), savedPost),
-      onVote: () => togglePostReaction(post, 'vote'),
-      onSave: () => togglePostReaction(post, 'bookmark'),
-      onShare: (item) => void share(item),
+      onVote: () => stableReaction(post, 'vote'),
+      onSave: () => stableReaction(post, 'bookmark'),
+      onShare: stableShare,
     };
   }
+  const stableReaction = useCurrentCallback(togglePostReaction);
+  const stableShare = useCurrentCallback((post: Post) => { void share(post); });
+  const stableOpen = useCurrentCallback(showPost);
+  const stableCommunity = useCurrentCallback(changeCommunity);
 
   const title = activeCommunity?.name ?? (view === 'joined' ? 'Joined communities' : view === 'trending' ? 'Trending' : view === 'videos' ? 'Video memes' : view === 'saved' ? 'Saved posts' : 'The meme feed.');
   const showFeedSkeleton = loading && !visible.length && !loadError;
@@ -837,8 +899,9 @@ export function App() {
           </dialog>
         </aside>
 
-        {view === 'leaderboard' && !openId && !profileId ? <Leaderboard key={account?.id ?? 'guest'} account={account}
-          onAccount={() => { if (account) showProfile(account, true); }} onCreate={createPost} /> : profileId ? <ProfilePage key={profileId} id={profileId}
+        {view === 'leaderboard' && !openId && !profileId ? <Suspense fallback={<LoadingSkeleton label="Loading leaderboard…"><PostSkeleton /></LoadingSkeleton>}>
+          <Leaderboard key={account?.id ?? 'guest'} account={account}
+          onAccount={() => { if (account) showProfile(account, true); }} onCreate={createPost} /></Suspense> : profileId ? <ProfilePage key={profileId} id={profileId}
             refreshToken={reload} account={account} onAccount={updateAccount} onSignOut={signOut}
             onOpenFocus={openFocusSettings} /> : openId ? <main className="feed post-view" id="feed" tabIndex={-1}>
           {(linkError || !openPost || !openCommunity) && <a className="button back-to-feed" href="/" onClick={backToFeed}>
@@ -894,7 +957,8 @@ export function App() {
               {visible.map((post) => {
                 const community = byId.get(post.community);
                 return community && <PostCard key={post.id} post={post} community={community} actions={actions(post)}
-                  onOpen={showPost} onCommunity={changeCommunity} desktopHome={desktopHome} impressionRef={loading ? undefined : impressionRef} />;
+                  onOpen={stableOpen} onCommunity={stableCommunity} desktopHome={desktopHome} impressionRef={loading ? undefined : impressionRef}
+                  priority={post.id === visible.find(item => item.kind !== 'text')?.id} accountId={account?.id} />;
               })}
             </div>
           )}
@@ -958,20 +1022,20 @@ export function App() {
           <button type="button" aria-label="Dismiss message" onClick={() => { setFeedback(''); setShareUrl(''); }}><X size={17} aria-hidden="true" /></button>
         </div>
       )}
-      {composing && <Composer communities={communities} platform={platform} signInRequired={!account}
+      {composing && <Suspense fallback={<p role="status">Loading editor…</p>}><Composer communities={communities} platform={platform} signInRequired={!account}
         defaultCommunity={new URLSearchParams(location.search).get('community') ?? undefined}
-        onAuthRequired={(expired) => { canParticipate(undefined, expired); }} onPublished={addPost} onClose={closeComposer} />}
+        onAuthRequired={(expired) => { canParticipate(undefined, expired); }} onPublished={addPost} onClose={closeComposer} /></Suspense>}
       {creatingCommunity && account && <CreateCommunityDialog onClose={() => setCreatingCommunity(false)} onCreated={community => {
         setCreatingCommunity(false);
         setCommunities(current => [...current.filter(item => item.id !== community.id), community]);
         updateJoinedMembership(account.id, community.id, true);
         changeCommunity(community.id);
       }} />}
-      {signingIn && (usesNeon
+      {signingIn && <Suspense fallback={<p role="status">Loading sign-in…</p>}>{(usesNeon
         ? <NeonAccountDialog initialError={signInError} onAccount={completeSignIn} onClose={dismissSignIn}
           onOpenFocus={guestProfileEntry ? openFocusSettings : undefined} />
         : <AccountDialog available={authenticationAvailable} onAccount={completeSignIn} onClose={dismissSignIn}
-          onOpenFocus={guestProfileEntry ? openFocusSettings : undefined} />)}
+          onOpenFocus={guestProfileEntry ? openFocusSettings : undefined} />)}</Suspense>}
       <FocusMode settingsOpen={focusSettingsOpen} onCloseSettings={() => setFocusSettingsOpen(false)}
         onLimit={() => { closeMenu(); if (composing) closeComposer(); setCreatingCommunity(false); dismissSignIn(); }} />
     </>

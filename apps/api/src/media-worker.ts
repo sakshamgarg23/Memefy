@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { createPool, databaseUrlSchema } from '@memeify/database';
+import sharp from 'sharp';
 
 const run = promisify(execFile);
 const url = databaseUrlSchema.parse(process.env.DATABASE_URL);
@@ -42,10 +43,11 @@ async function processJob(job: { post: string; source: string; attempts: number 
     await run(ffmpeg, [...options, ...args], limits);
     if (poster) await run(ffmpeg, [...options, '-i', join(uploads, output), '-frames:v', '1', '-q:v', '4', join(uploads, poster)], { ...limits, timeout: 15_000 });
     for (const file of generated) if (!(await stat(join(uploads, file))).size) throw new Error('Empty rendition.');
+    const dimensions = await sharp(join(uploads, poster ?? output)).metadata();
     const result = await pool.query(`with completed as (
       update media_jobs set status='ready',claim=null where post=$1 and claim=$2 returning post
-    ) update posts set media=$3,poster=$4,published=true from completed where id=completed.post`,
-    [job.post, claim, `/media/${output}`, poster ? `/media/${poster}` : null]);
+    ) update posts set media=$3,poster=$4,published=true,media_width=$5,media_height=$6 from completed where id=completed.post`,
+    [job.post, claim, `/media/${output}`, poster ? `/media/${poster}` : null, dimensions.width, dimensions.pageHeight ?? dimensions.height]);
     if (!result.rowCount) {
       await Promise.all(generated.map((file) => rm(join(uploads, file), { force: true })));
     } else {

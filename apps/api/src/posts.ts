@@ -49,7 +49,8 @@ const trendingCondition = (reference: string, earliest: string) => `p.trending_e
 const projection = `p.id,p.title,p.community,
   coalesce(a.handle,case when p.author_account is null and p.author='Memeify' then 'Moxio' else p.author end) as author,
   p.author_account as "authorId",a.avatar_id::text as "authorAvatarId",
-  p.body,p.kind,p.media,p.poster,p.alt,p.tags,p.score,
+  p.body,p.kind,p.media,p.poster,p.media_width as "mediaWidth",p.media_height as "mediaHeight",
+  p.media_variants as "mediaVariants",p.alt,p.tags,p.score,
   p.created_at::float8 as "createdAt",p.comment_count as "commentCount",coalesce(v.value,0) as vote,
   (b.account is not null) as saved`;
 const joins = `left join votes v on v.post=p.id and v.visitor=$1

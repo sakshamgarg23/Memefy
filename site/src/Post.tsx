@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type RefCallback } from 'react';
+import { memo, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type RefCallback } from 'react';
 import { ArrowLeft, Bookmark, Download, Ellipsis, Flag, Heart, MessageCircle, Play, Reply, Share2, UserRound, Volume2, VolumeX, X } from 'lucide-react';
 import { ApiError, type Account, type Comment, type Community, type Post, type Vote, communityPath, postPath, request, send, timeAgo } from './community';
 import { AuthorName } from './Profile';
@@ -11,8 +11,9 @@ import { klipyCustomerId, klipyGifs, klipySlugKey, registerKlipyShare, type Klip
 import type { OptimisticReactions } from './useOptimisticReactions';
 import { playPostVideo, playPostVideoInView, togglePostVideoSound } from './postVideoPlayback';
 import './post-detail.css';
+import { imageSources, mediaSizes } from './feed-performance';
 
-function PostVideo({ post, detail, onError }: { post: Post; detail: boolean; onError: () => void }) {
+function PostVideo({ post, detail, priority, onError }: { post: Post; detail: boolean; priority: boolean; onError: () => void }) {
   const [ratio, setRatio] = useState<number>();
   const [muted, setMuted] = useState(true);
   const [playing, setPlaying] = useState(false);
@@ -41,8 +42,9 @@ function PostVideo({ post, detail, onError }: { post: Post; detail: boolean; onE
   }
 
   return (
-    <div ref={frame} className="post-media post-media-video" style={{ '--video-ratio': ratio } as CSSProperties}>
-      <video ref={player} src={post.media} poster={post.poster ?? undefined} playsInline
+    <div ref={frame} className="post-media post-media-video" style={{ '--video-ratio': ratio ?? (post.mediaWidth && post.mediaHeight ? post.mediaWidth / post.mediaHeight : undefined) } as CSSProperties}>
+      <video ref={player} data-src={post.media} poster={priority || detail ? post.poster ?? undefined : undefined}
+        data-poster={post.poster ?? undefined} playsInline
         preload={detail ? 'metadata' : 'none'} aria-label={post.alt} onError={onError}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
         onVolumeChange={({ currentTarget }) => setMuted(currentTarget.muted)}
@@ -63,10 +65,25 @@ function PostVideo({ post, detail, onError }: { post: Post; detail: boolean; onE
   );
 }
 
-export function PostMedia({ post, detail = false, onOpen }: {
-  post: Post; detail?: boolean; onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
+export function PostMedia({ post, detail = false, priority = false, onOpen }: {
+  post: Post; detail?: boolean; priority?: boolean; onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const [failed, setFailed] = useState(false);
+  const imageRef = useRef<HTMLImageElement>(null);
+  const eager = detail || priority;
+  useEffect(() => {
+    const image = imageRef.current;
+    if (!image || eager) return;
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      image.sizes = mediaSizes;
+      image.srcset = imageSources(post) ?? '';
+      image.src = post.mediaVariants?.at(-1)?.src ?? post.media;
+      observer.disconnect();
+    }, { rootMargin: '250px' });
+    observer.observe(image);
+    return () => observer.disconnect();
+  }, [post, eager]);
 
   if (post.kind === 'text') return null;
   if (failed) {
@@ -78,9 +95,14 @@ export function PostMedia({ post, detail = false, onOpen }: {
     );
   }
   if (post.kind === 'video') {
-    return <PostVideo key={post.media} post={post} detail={detail} onError={() => setFailed(true)} />;
+    return <PostVideo key={post.media} post={post} detail={detail} priority={priority} onError={() => setFailed(true)} />;
   }
-  const image = <img src={post.media} alt={post.alt} loading={detail ? 'eager' : 'lazy'} onError={() => setFailed(true)} />;
+  const image = <img ref={imageRef} src={eager ? post.mediaVariants?.at(-1)?.src ?? post.media : undefined}
+    srcSet={eager ? imageSources(post) : undefined} sizes={mediaSizes}
+    width={post.mediaWidth ?? undefined} height={post.mediaHeight ?? undefined}
+    style={post.mediaWidth && post.mediaHeight ? { aspectRatio: `${post.mediaWidth}/${post.mediaHeight}` } : undefined}
+    alt={post.alt} loading="eager" decoding="async"
+    fetchPriority={priority || detail ? 'high' : 'auto'} onError={() => setFailed(true)} />;
   return onOpen
     ? <a href={postPath(post.id)} className="post-media image-preview" onClick={onOpen} aria-label={`Open ${post.title}`}>{image}</a>
     : <div className="post-media post-media-detail">{image}</div>;
@@ -125,7 +147,7 @@ function PostToolbar({ post, actions, onOpen, desktopHome = false }: {
   );
 }
 
-export function PostCard({ post, community, actions, onOpen, onCommunity, desktopHome = false, impressionRef }: {
+export const PostCard = memo(function PostCard({ post, community, actions, onOpen, onCommunity, desktopHome = false, impressionRef, priority = false }: {
   post: Post;
   community: Community;
   actions: PostActions;
@@ -133,6 +155,8 @@ export function PostCard({ post, community, actions, onOpen, onCommunity, deskto
   onCommunity: (id: string) => void;
   desktopHome?: boolean;
   impressionRef?: RefCallback<HTMLElement>;
+  priority?: boolean;
+  accountId?: string;
 }) {
   return (
     <article className="post" data-feed-post={post.id} data-post-impression={post.id} ref={impressionRef}>
@@ -157,11 +181,15 @@ export function PostCard({ post, community, actions, onOpen, onCommunity, deskto
       </header>
       <h2 className="post-title"><a href={postPath(post.id)} onClick={(event) => onOpen(event, post)}>{post.title}</a></h2>
       {post.body && <p className="post-caption">{post.body}</p>}
-      <PostMedia post={post} onOpen={(event) => onOpen(event, post)} />
+      <PostMedia post={post} priority={priority} onOpen={(event) => onOpen(event, post)} />
       <PostToolbar post={post} actions={actions} desktopHome={desktopHome} onOpen={(event) => onOpen(event, post)} />
     </article>
   );
-}
+}, (before, after) => before.post === after.post && before.community === after.community
+  && before.accountId === after.accountId && before.desktopHome === after.desktopHome && before.priority === after.priority
+  && before.impressionRef === after.impressionRef && before.onOpen === after.onOpen && before.onCommunity === after.onCommunity
+  && before.actions.vote === after.actions.vote && before.actions.score === after.actions.score
+  && before.actions.saved === after.actions.saved);
 
 function orderComments(comments: Comment[]) {
   const ids = new Set(comments.map(({ id }) => id));

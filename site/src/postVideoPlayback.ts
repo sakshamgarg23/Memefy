@@ -1,10 +1,12 @@
 import { store, stored } from './community';
+import { discoveryBudget } from './feed-performance';
 
 const soundKey = 'memeify:video-sound';
 let soundEnabled = stored<string>(soundKey, 'off') === 'on';
 let activePlayer: { video: HTMLVideoElement; pause: () => void } | undefined;
 
 export function playPostVideo(video: HTMLVideoElement) {
+  if (!video.hasAttribute('src') && video.dataset.src) video.src = video.dataset.src;
   video.muted = !soundEnabled;
   return video.play();
 }
@@ -23,11 +25,11 @@ export function playPostVideoInView(frame: HTMLElement, video: HTMLVideoElement)
   const listeners = new AbortController();
   const { signal } = listeners;
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-  const preloadObserver = video.preload === 'none' && !connection?.saveData && !connection?.effectiveType?.endsWith('2g')
+  const preloadObserver = !connection?.saveData && !connection?.effectiveType?.endsWith('2g')
     ? new IntersectionObserver(([entry], nearby) => {
       if (!entry?.isIntersecting) return;
       nearby.disconnect();
-      if (video.preload === 'none') video.preload = 'metadata';
+      if (!video.poster && video.dataset.poster) video.poster = video.dataset.poster;
     }, { rootMargin: '0px 0px 300px 0px' })
     : undefined;
   preloadObserver?.observe(frame);
@@ -47,6 +49,7 @@ export function playPostVideoInView(frame: HTMLElement, video: HTMLVideoElement)
   const isFullscreen = () => document.fullscreenElement === frame;
   const inView = () => (visible || isFullscreen()) && !document.hidden;
   const canAutoplay = () => inView() && !reducedMotion.matches && !userPaused &&
+    discoveryBudget().video &&
     (!hoverInput.matches || hovering || isFullscreen());
 
   function syncPlayback() {
@@ -87,10 +90,23 @@ export function playPostVideoInView(frame: HTMLElement, video: HTMLVideoElement)
 
   const observer = new IntersectionObserver(([entry]) => {
     visible = Boolean(entry?.isIntersecting && entry.intersectionRatio >= 0.5);
-    if (entry?.isIntersecting && video.preload === 'none') video.preload = 'metadata';
+    if (entry?.isIntersecting) {
+      if (!video.poster && video.dataset.poster) video.poster = video.dataset.poster;
+      if (discoveryBudget().video && !video.hasAttribute('src') && video.dataset.src) {
+        video.src = video.dataset.src;
+        video.preload = 'metadata';
+      }
+    }
     syncPlayback();
   }, { threshold: 0.5 });
   observer.observe(frame);
+  const releaseObserver = new IntersectionObserver(([entry]) => {
+    if (entry?.isIntersecting || isFullscreen() || !video.hasAttribute('src')) return;
+    pause();
+    video.removeAttribute('src');
+    video.load();
+  }, { rootMargin: '200% 0px' });
+  releaseObserver.observe(frame);
   document.addEventListener('visibilitychange', syncPlayback, { signal });
   document.addEventListener('fullscreenchange', syncPlayback, { signal });
   reducedMotion.addEventListener('change', () => {
@@ -101,6 +117,7 @@ export function playPostVideoInView(frame: HTMLElement, video: HTMLVideoElement)
   return () => {
     preloadObserver?.disconnect();
     observer.disconnect();
+    releaseObserver.disconnect();
     listeners.abort();
     pause();
     if (activePlayer?.video === video) activePlayer = undefined;

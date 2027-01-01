@@ -42,6 +42,7 @@ export function createPool(options: PoolOptions): pg.Pool {
 export function openPlatformDatabase(options: PoolOptions): PlatformDatabase & { pool: pg.Pool } {
   const pool = createPool(options);
   const db = drizzle(pool);
+  let categoriesCache: { until: number; value: Promise<Category[]> } | undefined;
 
   return {
     pool,
@@ -55,12 +56,16 @@ export function openPlatformDatabase(options: PoolOptions): PlatformDatabase & {
       await db.select({ key: usernamePool.key }).from(usernamePool).limit(1);
     },
     listCategories() {
-      return db.select({
+      if (categoriesCache && categoriesCache.until > Date.now()) return categoriesCache.value;
+      const value = db.select({
         id: categories.id,
         name: categories.name,
         description: categories.description,
         avatar: categories.avatar,
-      }).from(categories).orderBy(asc(categories.displayOrder), asc(categories.id));
+      }).from(categories).orderBy(asc(categories.displayOrder), asc(categories.id)).then(rows => rows);
+      categoriesCache = { until: Date.now() + 5000, value };
+      void value.catch(() => { if (categoriesCache?.value === value) categoriesCache = undefined; });
+      return value;
     },
     close: () => pool.end(),
   };
