@@ -5,3 +5,4 @@ packages:
 allowBuilds:
   esbuild: true
   '@swc/core': true
+  'sharp@0.34.5': true
