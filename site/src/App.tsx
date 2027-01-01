@@ -98,8 +98,8 @@ export function App() {
   const [homeRemaining, setHomeRemaining] = useState<string[]>([]);
   const homeSentinel = useRef<HTMLDivElement>(null);
   const moreRequest = useRef<number | undefined>(undefined);
-  const pageRequest = useRef<{ version: number; controller: AbortController; promise: Promise<Partial<FeedPage> & { posts: Post[] }> } | null>(null);
-  const preparedPage = useRef<{ version: number; time: number; page: Partial<FeedPage> & { posts: Post[] } } | null>(null);
+  const pageRequest = useRef<{ version: number; readRevision: number; controller: AbortController; promise: Promise<Partial<FeedPage> & { posts: Post[] }> } | null>(null);
+  const preparedPage = useRef<{ version: number; readRevision: number; time: number; page: Partial<FeedPage> & { posts: Post[] } } | null>(null);
   const resumeFeed = useRef(false);
   const feedScroll = useRef(0);
   const savedFeedKey = useRef('');
@@ -422,17 +422,18 @@ export function App() {
         const promise = ids.length
           ? send<{ posts: Post[] }>('/api/home/page', 'POST', { ids }, controller.signal)
           : request<FeedPage>(`/api/posts?${feedQuery}&cursor=${encodeURIComponent(cursor!)}`, { signal: controller.signal });
-        pageRequest.current = { version, controller, promise };
+        pageRequest.current = { version, readRevision, controller, promise };
       }
+      const pageReadRevision = buffered?.readRevision ?? pageRequest.current!.readRevision;
       const page = buffered?.page ?? await pageRequest.current!.promise;
       if (loadVersion.current !== version) return;
       if (prepare) {
-        preparedPage.current = { version, time: Date.now(), page };
+        preparedPage.current = { version, readRevision: pageReadRevision, time: Date.now(), page };
         return;
       }
       preparedPage.current = null;
       setPosts((previous) => [...previous, ...page.posts.filter((post) => !previous.some((item) => item.id === post.id))
-        .map(post => withRecentReactions(post, readRevision))]);
+        .map(post => withRecentReactions(post, pageReadRevision))]);
       if (ids.length) setHomeRemaining(homeRemaining.slice(ids.length));
       else setCursor(page.nextCursor ?? null);
     } catch (reason) {
