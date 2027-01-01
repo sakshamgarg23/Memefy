@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import sharp from 'sharp';
+import { randomBytes } from 'node:crypto';
 import { imageRenditions } from '../dist/image-renditions.js';
 
 test('responsive images preserve proportions, cap resolution and retain a high-quality source', async () => {
@@ -19,6 +20,12 @@ test('responsive images preserve proportions, cap resolution and retain a high-q
   }
   const small = await imageRenditions(await sharp({ create: { width: 200, height: 100, channels: 3, background: '#fff' } }).png().toBuffer());
   assert.deepEqual(small.variants.map(image => image.width), [200]);
+});
+
+test('already compact originals are kept when re-encoding would increase download size', async () => {
+  const original = await sharp(randomBytes(240 * 160 * 3), { raw: { width: 240, height: 160, channels: 3 } }).jpeg({ quality: 20 }).toBuffer();
+  const result = await imageRenditions(original);
+  assert.deepEqual(result.variants, []);
 });
 
 test('animated sources are detected and never flattened into static responsive images', async () => {

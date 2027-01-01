@@ -14,7 +14,7 @@ export async function imageRenditions(bytes: Buffer) {
   for (const size of widths) {
     const { data, info } = await sharp(bytes, { limitInputPixels: 40_000_000 }).rotate()
       .resize({ width: size, withoutEnlargement: true }).webp({ quality: 88, effort: 4 }).toBuffer({ resolveWithObject: true });
-    variants.push({ bytes: data, width: info.width, height: info.height });
+    if (data.length < bytes.length) variants.push({ bytes: data, width: info.width, height: info.height });
   }
   return { width, height, animated: false, variants };
 }
