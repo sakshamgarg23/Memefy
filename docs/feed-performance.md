@@ -1,6 +1,6 @@
 # Feed performance work, 2 January 2027
 
-The release preserves the existing ranking weights, unseen-first groups, 240-candidate sessions and 20-post pages. It is deployed through the existing GitHub/Vercel integration. Migration 0019 was applied to staging and production, including grants for the restricted runtime roles.
+The release preserves the existing ranking weights, unseen-first groups, 240-candidate sessions and 20-post pages. It is deployed through the existing GitHub/Vercel integration. Migration 0019 was applied to staging and production, including grants for the restricted runtime roles. The final measured frontend was f89e5ca. The later reaction-revision safeguard is a correctness fix for appending buffered pages.
 
 ## Measurements
 
@@ -12,38 +12,38 @@ These are lab observations, not measurements from physical Android hardware or I
 
 | Metric | Before | Final |
 |---|---:|---:|
-| First visible post media ready | 7.80 s | 4.97 s |
-| First 20 card elements present | 3.89 s | 3.92 s |
-| LCP at the end of the initial window | 10.68 s | 4.98 s |
-| Cumulative layout shift during initial loading | 0.4232 | 0.00277 |
+| First visible post media ready | 7.80 s | 4.75 s |
+| First 20 card elements present | 3.89 s | 3.83 s |
+| LCP at the end of the initial window | 10.68 s | 4.76 s |
+| Cumulative layout shift during initial loading | 0.4232 | 0.00266 |
 | Browser requests during initial window, including redirects | 63 | 27 |
 | Image/media resource chains during initial window | 24 | 7 |
 | Completed image/media transfer, including UI images | 1,247,524 bytes | 195,462 bytes |
-| Slow animation-frame intervals over 32 ms during the 8-second scroll | 67 / 354 | 85 / 336 |
-| Scroll animation-frame interval p95 | 50 ms | 50 ms |
-| JS heap after the 52-card scroll, without forced GC | 10,749,944 bytes | 9,417,964 bytes |
-| Warm Home API end-to-end p95, 30 requests | 178.5 ms | 224.2 ms |
-| Warm pagination API end-to-end p95, 30 requests | 156.9 ms | 229.1 ms |
-| Home server processing p95, from Server-Timing | Not collected | 7.2 ms |
-| Pagination server processing p95 | Not collected | 3.8 ms |
-| Home JSON size after decompression, sampled randomized page | 12,604 bytes | 14,826 bytes |
-| Pagination JSON size after decompression | 9,091 bytes | 11,183 bytes |
-| Initial JavaScript, local production build, gzip | 155.25 KB | 150.03 KB |
+| Slow animation-frame intervals over 32 ms during the 8-second scroll | 67 / 354 | 25 / 443 |
+| Scroll animation-frame interval p95 | 50 ms | 33.3 ms |
+| JS heap after the 52-card scroll, without forced GC | 10,749,944 bytes | 9,224,080 bytes |
+| Warm Home API end-to-end p95, 30 requests | 178.5 ms | 270.5 ms |
+| Warm pagination API end-to-end p95, 30 requests | 156.9 ms | 199.9 ms |
+| Home server processing p95, from Server-Timing | Not collected | 29.9 ms |
+| Pagination server processing p95 | Not collected | 4.1 ms |
+| Home JSON size after decompression, sampled randomized page | 12,604 bytes | 15,214 bytes |
+| Pagination JSON size after decompression | 9,091 bytes | 10,673 bytes |
+| Initial JavaScript, local production build, gzip | 155.25 KB | About 150 KB |
 
 The first-media observer counts a loaded post image or video frame that intersects the viewport. It excludes avatars and the startup placeholder. Card presence measures metadata rendering, not image decoding. Missing video-frame readiness during the final initial window is expected: videos below the visible first image remained deferred.
 
-A separate final run recorded 373,181 initial media bytes, LCP 4.68 seconds, and 18 slow frame intervals out of 453. The final primary run above was slower during scrolling. The results support lower media transfer and much less layout shift, but do not establish consistently smooth 60 FPS.
+A separate optimized run recorded 373,181 initial media bytes, LCP 4.68 seconds, and 18 slow frame intervals out of 453. An earlier final run was slower, with 85 slow frames out of 336. The synthetic final run below recorded Home/pagination round-trip p95 of 198.5/193.6 ms and server-processing p95 of 8.2/4.4 ms. These variations support lower media transfer and much less layout shift, but do not establish consistently smooth 60 FPS or consistently achieved API round-trip targets.
 
 The frame test issues the same 120-pixel scroll on each animation frame for eight seconds. Faster rendering therefore covers more distance. It is a stress test rather than a fixed-velocity gesture. Frame intervals are a jank proxy, not a hardware/GPU dropped-frame counter.
 
-Field INP was not collected. The scripted guest interaction opened sign-in. Its longest recorded event duration was 368 ms before and 416 ms in the final primary run. Later events were 240 ms before and 64 ms after. These limited lab interactions do not demonstrate that INP meets 200 ms.
+Field INP was not collected. The scripted guest interaction opened sign-in. Its longest recorded event duration was 368 ms before and 400 ms in the final primary run. Later events were 240 ms before and 56 ms after. These limited lab interactions do not demonstrate that INP meets 200 ms.
 
 Production has only 52 published posts. To test memory at 100 and 240 cards without inserting production data, the stress fixture repeats their content under unique synthetic IDs and reuses the same media URLs. After reaching each count, the audit explicitly collects garbage and reads Chrome's JS heap metric.
 
 | Synthetic checkpoint | Before | Final |
 |---|---:|---:|
-| Exactly 100 cards | 7,626,208 bytes | 7,470,072 bytes |
-| Exactly 240 cards | 12,071,432 bytes | 12,841,956 bytes |
+| Exactly 100 cards | 7,626,208 bytes | 6,990,596 bytes |
+| Exactly 240 cards | 12,071,432 bytes | 12,765,212 bytes |
 
 The final 240-card JS heap is slightly higher. Observer/state overhead and retained card DOM remain. These numbers exclude native video decoder, GPU and decoded-image memory and do not establish physical-device process-memory stability. Source buffers for distant videos are detached to reduce decoder/network retention.
 
@@ -96,3 +96,5 @@ scripts/measure-feed.mjs provides repeatable measurements. scripts/optimize-feed
 No new service was purchased. Additional costs are ordinary R2 storage and requests for the generated variants and existing serverless compute for encoding on upload. Current added files are only about 2.1 MB; future cost depends on upload volume and the existing account's allowances. The staging branch expires automatically.
 
 LCP remains above the 2.5-second target under the tested throttle. Identity restoration, bundle execution, fonts, analytics and the private-media redirect path remain startup costs. The main JavaScript bundle is still about 150 KB gzip. Warm client-observed API p95 remains above the targets despite low measured server-processing times. Scroll frame timing is inconsistent and cold sign-in interactions can exceed 200 ms. The next justified investigations are physical Android traces, field Web Vitals, analytics/main-thread attribution, connection overhead and a longer native-memory test. A public media CDN or full virtualization would require further evidence and explicit privacy/moderation design.
+
+Implementation references include the browser guidance on [content visibility](https://web.dev/articles/content-visibility) and [image loading](https://web.dev/articles/browser-level-image-lazy-loading).
