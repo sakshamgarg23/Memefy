@@ -610,12 +610,23 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
   app.get('/api/admin/stats', async (request) => {
     await auth.requireAdmin(request);
     const asOf = Date.now();
-    const [{ rows }, communities, accountCount] = await Promise.all([
+    const [{ rows }, communities, accountCount, content, media, jobs] = await Promise.all([
       pool.query<{ reason: string | null; total: number; online: number }>(`select reason,count(*)::int as total,
         count(*) filter(where seen_at >= $1)::int as online from presence where seen_at >= $2 group by reason`,
       [asOf - 120_000, asOf - 86_400_000]),
       options.listCategories(),
       pool.query<{ total: number }>('select count(*)::float8 as total from accounts'),
+      pool.query(`select count(*) filter(where published and hidden_at is null)::int as published,
+        count(*) filter(where published and hidden_at is not null)::int as hidden,
+        count(*) filter(where published and hidden_at is null and exists(select 1 from reports r where r.post=posts.id))::int as reported
+        from posts`),
+      pool.query(`select count(*) filter(where status='queued')::int as queued,
+        count(*) filter(where status='processing')::int as processing,
+        count(*) filter(where status='failed')::int as failed,
+        count(*) filter(where status='ready')::int as ready from media_jobs`),
+      pool.query(`select j.post,p.title,p.kind,j.status,j.storage,j.attempts,j.available_at::float8 as "availableAt"
+        from media_jobs j join posts p on p.id=j.post where j.status<>'ready'
+        order by (j.status='failed') desc,j.available_at desc,j.post limit 12`),
     ]);
     const online = { visitor: 0, suspected: 0, unconfirmed: 0 };
     const lastDay = { ...online };
@@ -626,7 +637,19 @@ export function communityRoutes(app: FastifyInstance, options: Options) {
     }
     return { asOf, registeredUsers: accountCount.rows[0]!.total, online, lastDay, communities, processesUploads: options.processMedia,
       cloudVideoUploads: Boolean(videos),
+      content: content.rows[0], media: { ...media.rows[0], jobs: jobs.rows },
       signals: rows.filter((row) => row.reason && row.reason !== unconfirmed) };
+  });
+  app.post('/api/admin/media/:id/retry', async (request, reply) => {
+    await auth.requireAdmin(request);
+    if (!videos) throw new HttpError(503, 'Background media processing is unavailable.');
+    const { id } = parse(params, request.params);
+    await auth.limit(reply, 'admin:media-retry:' + request.ip, 12, 60_000);
+    const { rowCount } = await pool.query(`update media_jobs set status='queued',attempts=0,claim=null,available_at=$2
+      where post=$1 and status='failed' and storage='r2'`, [id, Date.now()]);
+    if (!rowCount) throw new HttpError(409, 'This job is no longer failed. Refresh the media queue.');
+    scheduleVideo(videos.runUpload(id));
+    return { queued: true };
   });
   app.get('/api/admin/reports', async (request) => {
     await auth.requireAdmin(request);

@@ -144,6 +144,9 @@ export function posts(pool: Pool) {
     }
     if (view === 'hidden') conditions.push('p.hidden_at is not null');
     const { rows } = await pool.query(`select p.id,p.title,p.community,p.score,p.comment_count as "commentCount",
+      p.kind,p.created_at::float8 as "createdAt",
+      case when p.hidden_at is null then case when p.kind='video' then p.poster
+        when p.kind='image' then coalesce(p.media_variants->0->>'src',p.media) end end as preview,
       p.hidden_at is not null as hidden,p.trending_excluded_at is not null as "excludedFromTrending",
       report_summary.count as "reportCount",
       array(select r.reason from reports r where r.post=p.id order by r.created_at desc,r.account limit 3) as reasons

@@ -14,7 +14,7 @@ interface Overview {
   comments: { id: string; post: string; title: string; community: string; body: string; scope: string | null; reports: string[] }[];
 }
 
-export function AdminCommunities() {
+export function AdminCommunities({ refreshToken = 0 }: { refreshToken?: number }) {
   const [data, setData] = useState<Overview | null>(null);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -23,11 +23,12 @@ export function AdminCommunities() {
 
   useEffect(() => {
     const controller = new AbortController();
+    setError('');
     request<Overview>('/api/admin/communities', { signal: controller.signal })
       .then(result => { if (!controller.signal.aborted) setData(result); })
       .catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
-  }, [revision]);
+  }, [revision, refreshToken]);
 
   async function update(path: string, body: object, message: string) {
     setBusy(true);
