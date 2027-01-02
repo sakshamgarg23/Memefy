@@ -105,6 +105,9 @@
 .admin-community-panel h3 { font-size: 17px; margin-top: 26px; }
 .admin-community-panel .community-queue-item { border-radius: 8px; }
 .admin-community-panel summary { min-height: 44px; align-content: center; cursor: pointer; font-size: 14px; }
+.admin-community-identity { display: inline-flex; align-items: center; gap: 10px; vertical-align: middle; }
+.admin-community-identity .community-icon { width: 32px; height: 32px; flex: none; font-size: 16px; }
+.admin-community-picture { margin: 0 0 16px; }
 .admin-community-panel .community-form input { font-size: 14px; }
 .admin-login { max-width: 420px; margin: clamp(32px, 8vh, 80px) auto; padding: 32px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
 .admin-lock { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 24px; border-radius: 12px; background: var(--lime); color: var(--lime-ink); }

@@ -159,6 +159,51 @@ test('community creators own their communities, with private membership, scoped 
   assert.equal((await expect(read(group()), 200)).avatar, sticker);
   await expect(read(photoPath), 404);
   assert.equal(avatarObjects.size, 0);
+  const adminAvatar = '/api/admin/communities/' + first + '/avatar';
+  await expect(write('PUT', adminAvatar, { avatar: null }), 401);
+  await expect(write('PUT', adminAvatar, { avatar: null }, owner.cookie), 401);
+  await expect(write('PUT', adminAvatar, { avatar: null }, mod.cookie), 401);
+  await expect(app.inject({ method: 'PUT', url: adminAvatar, payload: { avatar: null }, headers: { cookie: admin } }), 403);
+  await expect(write('PUT', adminAvatar, { avatar: null }, admin, { origin: 'https://foreign.invalid' }), 403);
+  await expect(write('PUT', adminAvatar, {}, admin), 400);
+  await expect(write('PUT', adminAvatar, { avatar: 'sticker:unknown' }, admin), 400);
+  await expect(write('PUT', adminAvatar, { avatar: 'photo:' + randomUUID() }, admin), 400);
+  await expect(write('PUT', '/api/admin/communities/missing-' + tag + '/avatar', { avatar: null }, admin), 404);
+  const beforeAdminEdit = await expect(read(group(), owner.cookie), 200);
+  const ownerless = 'admin-avatar-' + tag;
+  groups.push(ownerless);
+  await db.pool.query("insert into categories(id,name,description,rules) values ($1,'Ownerless fixture','Admin picture test','Keep it civil')", [ownerless]);
+  const ownerlessAvatar = '/api/admin/communities/' + ownerless + '/avatar';
+  assert.equal((await expect(write('PUT', ownerlessAvatar, { avatar: sticker }, admin), 200)).avatar, sticker);
+  assert.equal((await expect(read(group(ownerless)), 200)).avatar, sticker);
+  async function adminPhoto(path, file = png) {
+    const form = new FormData();
+    form.set('photo', new Blob([file], { type: 'image/png' }), 'admin.png');
+    const upload = new Response(form);
+    return write('PUT', path, Buffer.from(await upload.arrayBuffer()), admin, {
+      'content-type': upload.headers.get('content-type'),
+    });
+  }
+  await expect(adminPhoto(adminAvatar, Buffer.from('Invalid image')), 415);
+  await expect(adminPhoto(adminAvatar, Buffer.alloc(2 * 1024 * 1024 + 1)), 413);
+  await expect(adminPhoto('/api/admin/communities/missing-' + tag + '/avatar'), 404);
+  assert.equal(avatarObjects.size, 0);
+  const { avatar: adminPhotoId } = await expect(adminPhoto(adminAvatar), 200);
+  assert.match(adminPhotoId, /^photo:[0-9a-f-]{36}$/);
+  const adminPhotoPath = '/api/community-avatars/' + adminPhotoId.slice(6);
+  assert.equal((await read(adminPhotoPath)).statusCode, 302);
+  const adminImage = await sharp(avatarObjects.get('memes/' + adminPhotoId.slice(6) + '.webp')).metadata();
+  assert.deepEqual([adminImage.format, adminImage.width, adminImage.height], ['webp', 192, 192]);
+  const afterAdminEdit = await expect(read(group(), owner.cookie), 200);
+  for (const field of ['name', 'description', 'rules', 'owner', 'members']) {
+    assert.deepEqual(afterAdminEdit[field], beforeAdminEdit[field], 'Admin picture edits must preserve ' + field);
+  }
+  assert.equal((await expect(read('/api/admin/communities', admin), 200)).communities.find(item => item.id === first).avatar, adminPhotoId);
+  assert.equal((await expect(write('PUT', adminAvatar, { avatar: sticker }, admin), 200)).avatar, sticker);
+  assert.equal(avatarObjects.size, 0);
+  await expect(read(adminPhotoPath), 404);
+  assert.equal((await expect(write('PUT', adminAvatar, { avatar: null }, admin), 200)).avatar, null);
+  assert.equal((await expect(read(group()), 200)).avatar, null);
   await expect(write('PUT', group() + '/moderators', { handle: member.handle, enabled: true }, mod.cookie), 403);
   await expect(write('PUT', '/api/admin/communities/' + first + '/moderators', { handle: owner.handle, enabled: false }, admin), 409);
   await expect(write('PUT', group() + '/restrictions', { handle: owner.handle, restricted: true, reason: 'Repeated spam' }, mod.cookie), 409);

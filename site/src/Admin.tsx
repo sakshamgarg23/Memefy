@@ -36,7 +36,7 @@ type Section = typeof navigation[number]['id'];
 const descriptions: Record<Section, string> = {
   overview: 'Your community at a glance.',
   moderation: 'Review reports and manage post visibility.',
-  communities: 'Manage moderators, appeals and community activity.',
+  communities: 'Update community pictures and manage moderators, appeals and activity.',
   media: 'Keep uploads moving and recover failed jobs.',
   traffic: 'Understand visits and browser check-ins.',
 };

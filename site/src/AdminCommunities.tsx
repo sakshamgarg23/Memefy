@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { type Community, communityPath, postPath, request, send } from './community';
+import { AvatarPicker, type AvatarDraft } from './CommunityAvatarPicker';
+import { CommunityIcon } from './CommunityIcon';
 import './communities.css';
 
 interface AdminCommunity extends Community {
@@ -12,6 +14,27 @@ interface Overview {
   communities: AdminCommunity[];
   appeals: { post: string; title: string; community: string; reason: string; body: string }[];
   comments: { id: string; post: string; title: string; community: string; body: string; scope: string | null; reports: string[] }[];
+}
+
+function CommunityPictureForm({ community, busy, onSave }: {
+  community: Community;
+  busy: boolean;
+  onSave: (community: Community, draft: AvatarDraft) => Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState<AvatarDraft>();
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!draft || busy) return;
+    if (await onSave(community, draft)) setDraft(undefined);
+  }
+  return <form className="community-form admin-community-picture" aria-label={'Picture for ' + community.name}
+    onSubmit={event => void save(event)}>
+    <AvatarPicker community={community} draft={draft} onChange={setDraft} disabled={busy} />
+    <div className="community-actions">
+      <button className="button button-accent" type="submit" disabled={busy || !draft}>Save picture</button>
+      {draft && <button className="button" type="button" disabled={busy} onClick={() => setDraft(undefined)}>Discard changes</button>}
+    </div>
+  </form>;
 }
 
 export function AdminCommunities({ refreshToken = 0 }: { refreshToken?: number }) {
@@ -50,6 +73,27 @@ export function AdminCommunities({ refreshToken = 0 }: { refreshToken?: number }
     if (await update('/api/admin/communities/' + id + '/moderators', { handle, enabled: true }, 'Moderator granted access.')) form.reset();
   }
 
+  async function savePicture(community: Community, draft: AvatarDraft) {
+    if (busy) return false;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      let body: FormData | { avatar: string | null };
+      if ('photo' in draft) {
+        body = new FormData();
+        body.set('photo', draft.photo);
+      } else body = draft;
+      const { avatar } = await send<{ avatar: string | null }>(
+        '/api/admin/communities/' + encodeURIComponent(community.id) + '/avatar', 'PUT', body);
+      setData(current => current && ({ ...current, communities: current.communities.map(item =>
+        item.id === community.id ? { ...item, avatar } : item) }));
+      setStatus(community.name + ' picture saved.');
+      return true;
+    } catch (failure) { setError((failure as Error).message); return false; }
+    finally { setBusy(false); }
+  }
+
   return <section className="admin-panel admin-community-panel">
     <h2>Communities</h2>
     {error && <p className="form-error" role="alert">{error} {!data &&
@@ -58,8 +102,9 @@ export function AdminCommunities({ refreshToken = 0 }: { refreshToken?: number }
     {!data && !error && <p role="status">Loading communities…</p>}
     {data && <p className="muted">Activity over the last seven days. Return visits count browsers that opened a shared post and visited again on a later day.</p>}
     {data?.communities.map(community => <details className="community-queue-item" key={community.id}>
-      <summary>{community.name}</summary>
+      <summary><span className="admin-community-identity"><CommunityIcon {...community} />{community.name}</span></summary>
       <p><a href={communityPath(community.id)}>Open community</a></p>
+      <CommunityPictureForm community={community} busy={busy} onSave={savePicture} />
       <p>{community.sharedVisitors} visitors from shares · {community.returnedVisitors} returned · {community.contributors} members posted or replied</p>
       <form className="community-form" onSubmit={event => void assign(event, community.id)}>
         <label>Moderator username<input name="handle" maxLength={28} required /></label>

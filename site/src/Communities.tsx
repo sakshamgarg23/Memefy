@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ImagePlus, Pin, ShieldCheck } from 'lucide-react';
-import { communityStickers } from '../shared/media-catalog.mjs';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Pin, ShieldCheck } from 'lucide-react';
 import { type Community, postPath, request, send } from './community';
 import { CommunityIcon } from './CommunityIcon';
+import { AvatarPicker, type AvatarDraft } from './CommunityAvatarPicker';
 import { Modal } from './Modal';
 import './communities.css';
 
@@ -17,8 +17,6 @@ interface CommunityDetails extends Community {
   pinned: { id: string; title: string } | null;
 }
 
-type AvatarDraft = { avatar: string | null } | { photo: File };
-
 function communityForm(form: HTMLFormElement, draft?: AvatarDraft) {
   const data = new FormData(form);
   if (draft && 'photo' in draft) {
@@ -26,58 +24,6 @@ function communityForm(form: HTMLFormElement, draft?: AvatarDraft) {
     return data;
   }
   return { ...Object.fromEntries(data), avatar: draft?.avatar };
-}
-
-function AvatarPicker({ community, draft, onChange, disabled }: {
-  community: Pick<Community, 'id' | 'name' | 'avatar'>;
-  draft?: AvatarDraft;
-  onChange: (value: AvatarDraft) => void;
-  disabled: boolean;
-}) {
-  const [preview, setPreview] = useState<string>();
-  const [error, setError] = useState('');
-  const input = useRef<HTMLInputElement>(null);
-  const photo = draft && 'photo' in draft ? draft.photo : undefined;
-  const avatar = draft ? ('avatar' in draft ? draft.avatar : null) : community.avatar;
-  useEffect(() => {
-    if (!photo) { setPreview(undefined); return; }
-    const url = URL.createObjectURL(photo);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [photo]);
-
-  function select(avatar: string | null) {
-    setError('');
-    onChange({ avatar });
-  }
-
-  return <fieldset className="community-avatar-picker" disabled={disabled}>
-    <legend>Community picture</legend>
-    <div className="community-avatar-preview">
-      <CommunityIcon {...community} avatar={avatar} preview={photo && preview} />
-      <div className="community-avatar-controls">
-        <button className="button" type="button" onClick={() => input.current?.click()}><ImagePlus size={17} aria-hidden="true" /> Upload image</button>
-        <button className="text-button" type="button" aria-pressed={!photo && !avatar} onClick={() => select(null)}>Use initial</button>
-        <p className="muted">JPG, PNG or WebP up to 2 MB</p>
-      </div>
-      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose community image" hidden
-        onChange={event => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = '';
-          if (!file) return;
-          if (file.size > 2 * 1024 * 1024) { setError('Choose an image up to 2 MB.'); return; }
-          setError('');
-          onChange({ photo: file });
-        }} />
-    </div>
-    <div className="community-sticker-options" role="group" aria-label="Choose a sticker">
-      {communityStickers.map(({ id, label }) => <button className="community-sticker-option" type="button" key={id}
-        aria-label={label} title={label} aria-pressed={avatar === 'sticker:' + id} onClick={() => select('sticker:' + id)}>
-        <CommunityIcon id={community.id} name={label} avatar={'sticker:' + id} />
-      </button>)}
-    </div>
-    {error && <p className="form-error" role="alert">{error}</p>}
-  </fieldset>;
 }
 
 export function CreateCommunityDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (community: Community) => void }) {

@@ -433,6 +433,35 @@ export function registerCommunities(app: FastifyInstance, pool: Pool, auth: Acto
     return { communities, appeals, comments };
   });
 
+  app.put('/api/admin/communities/:community/avatar', { bodyLimit: avatarBodyLimit }, async (request, reply) => {
+    await auth.requireAdmin(request);
+    const { community } = parse(communityParams, request.params);
+    const { body, photo } = avatarFields(request.body);
+    const input = parse(z.object({ avatar: avatarChoice }), body);
+    if (!photo && input.avatar === undefined) throw new HttpError(400, 'Choose a community picture or use its initial.');
+    await auth.limit(reply, 'admin:community-photo:' + request.ip, 20, 600_000);
+    // Check existence before processing or storing an uploaded image.
+    const existing = await pool.query('select 1 from categories where id=$1', [community]);
+    if (!existing.rowCount) throw new HttpError(404, 'Community not found.');
+    const avatar = photo ? await avatars.upload(photo) : input.avatar!;
+    let previous: string | null;
+    try {
+      previous = await transaction(pool, async client => {
+        const { rows: [current] } = await client.query<{ avatar: string | null }>(
+          'select avatar from categories where id=$1 for update', [community]);
+        if (!current) throw new HttpError(404, 'Community not found.');
+        await client.query('update categories set avatar=$2 where id=$1', [community, avatar]);
+        return current.avatar;
+      });
+    } catch (error) {
+      if (photo) await releaseAvatar(avatar);
+      throw error;
+    }
+    invalidate();
+    if (previous !== avatar) await releaseAvatar(previous);
+    return { avatar };
+  });
+
   app.put('/api/admin/communities/:community/moderators', async request => {
     await auth.requireAdmin(request);
     const { community } = parse(communityParams, request.params);
